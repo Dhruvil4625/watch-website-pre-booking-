@@ -1,0 +1,57 @@
+@import "tailwindcss";
+
+:root {
+  --gtc-bg: #0b0e18;
+  --gtc-surface: #111523;
+  --gtc-surface-raised: #171c2e;
+  --gtc-border: rgba(244, 241, 234, 0.1);
+  --gtc-border-strong: rgba(244, 241, 234, 0.22);
+  --gtc-text-primary: #f4f1ea;
+  --gtc-text-secondary: #c2beb6;
+  --gtc-text-muted: #8b8d9c;
+  --gtc-accent: #c7a67b;
+  --gtc-accent-soft: rgba(199, 166, 123, 0.15);
+  --gtc-error: #e5857b;
+}
+
+@theme inline {
+  --color-background: var(--gtc-bg);
+  --color-foreground: var(--gtc-text-primary);
+  --font-sans: var(--font-gtc-sans), system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-gtc-display), Georgia, serif;
+  --font-mono: var(--font-gtc-mono), ui-monospace, monospace;
+}
+
+html,
+body {
+  background-color: var(--gtc-bg);
+  color: var(--gtc-text-primary);
+  font-family: var(--font-gtc-sans), system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+::selection {
+  background-color: rgba(199, 166, 123, 0.3);
+  color: #f4f1ea;
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--gtc-accent);
+    outline-offset: 3px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+}
