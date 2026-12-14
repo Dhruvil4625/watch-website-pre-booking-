@@ -1,26 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CheckoutParameters, CheckoutState, PaymentResult } from "./checkout";
+import type { CheckoutState, PaymentResult } from "./checkout";
 import type { ReservationFormState } from "@/types/reservation";
-
-interface RazorpayDialog {
-  open(): void;
-  on(name: "payment.failed", listener: () => void): void;
-}
-
-declare global {
-  interface Window {
-    Razorpay?: new (options: CheckoutParameters & {
-      name: string;
-      description: string;
-      prefill: { name: string; email: string; contact: string };
-      handler: (result: PaymentResult) => void;
-      modal: { ondismiss: () => void };
-      retry: { enabled: boolean };
-    }) => RazorpayDialog;
-  }
-}
 
 async function loadCheckout() {
   if (!window.Razorpay) {
@@ -134,7 +116,7 @@ export function useCheckout() {
         const dialog = new Razorpay({
           ...params, name: "GTC · TEST", description: offer.description,
           prefill: { name: customer.firstName, email: customer.email, contact: customer.phone },
-          handler: data => resolve({
+          handler: (data: PaymentResult) => resolve({
             razorpay_payment_id: data.razorpay_payment_id,
             razorpay_order_id: data.razorpay_order_id,
             razorpay_signature: data.razorpay_signature,

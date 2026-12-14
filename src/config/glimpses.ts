@@ -1,27 +1,49 @@
 import type { SceneId } from "@/types/reservation";
 
-interface ApprovedGlimpse {
-  src: `/watch-glimpses/${string}.${"png" | "jpg" | "jpeg"}`;
+export interface WatchGlimpseEntry {
+  /** Stable manifest identifier (independent of customer answers). */
+  id: string;
+  /** Predetermined 1-based order in the journey. */
+  order: number;
+  /** Public URL path for the founder-approved partial PNG/JPG asset. */
+  src: string;
+  /** Accessible description without revealing undisclosed watch details. */
   alt: string;
+  /** Journey stages where this fixed glimpse is displayed. */
+  stages: readonly SceneId[];
 }
 
-// List only founder-approved, already partial views in presentation order.
-// Never put a full product image in public, even as the source for a crop.
-export const WATCH_GLIMPSE_MANIFEST: readonly ApprovedGlimpse[] = [];
+/**
+ * Predetermined, founder-approved watch glimpse manifest.
+ * Strictly independent of customer answers, name, age, or demographics.
+ * Supply pre-cropped, approved partial PNG/JPG images under `public/watch-glimpses/`.
+ */
+export const WATCH_GLIMPSE_MANIFEST: readonly WatchGlimpseEntry[] = [
+  {
+    id: "glimpse-1",
+    order: 1,
+    src: "/watch-glimpses/glimpse-1.png",
+    alt: "Approved GTC detail glimpse 1",
+    stages: ["about-age"],
+  },
+  {
+    id: "glimpse-2",
+    order: 2,
+    src: "/watch-glimpses/glimpse-2.png",
+    alt: "Approved GTC detail glimpse 2",
+    stages: ["contact-city"],
+  },
+  {
+    id: "glimpse-3",
+    order: 3,
+    src: "/watch-glimpses/glimpse-3.png",
+    alt: "Approved GTC detail glimpse 3",
+    stages: ["contact-email", "contact-phone", "billing-delivery", "summary"],
+  },
+] as const;
 
-const slots: Partial<Record<SceneId, number>> = {
-  "contact-city": 1,
-  "contact-email": 2,
-  "contact-phone": 3,
-  privacy: 3,
-  summary: 3,
-  success: 3,
-};
-
-export function getGlimpseForStage(stage: SceneId) {
-  const slot = slots[stage];
-  if (!slot) return null;
-  // Reuse the final supplied view if there are fewer approved images than slots.
-  const asset = WATCH_GLIMPSE_MANIFEST[slot - 1] ?? WATCH_GLIMPSE_MANIFEST.at(-1);
-  return { slot, asset };
+export function getGlimpseForStage(stage: SceneId): WatchGlimpseEntry | null {
+  return (
+    WATCH_GLIMPSE_MANIFEST.find((entry) => entry.stages.includes(stage)) ?? null
+  );
 }

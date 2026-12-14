@@ -11,7 +11,6 @@ const gtcSans = Plus_Jakarta_Sans({
 
 const gtcDisplay = Cormorant_Garamond({
   variable: "--font-gtc-display",
-  style: ["normal", "italic"],
   subsets: ["latin"],
   weight: ["400", "500", "600"],
   display: "swap",
@@ -25,14 +24,13 @@ const gtcMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "GTC — Gujarat Time Watch Company | Pre-booking",
+  title: "GTC — Gujarat Time Watch Company | Pre-Booking",
   description:
-    "Explore Gujarat Time Watch Company’s pre-booking preview against a panoramic Gujarat landscape.",
+    "Enter the Gujarat Time Watch Company pre-booking experience. View approved glimpses while the complete watch design remains unrevealed.",
 };
 
 export const viewport: Viewport = {
-  themeColor: "#151414",
-  interactiveWidget: "resizes-content",
+  themeColor: "#0b0e18",
   width: "device-width",
   initialScale: 1,
 };

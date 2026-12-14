@@ -1,16 +1,85 @@
 import Link from "next/link";
+import { GTC_CONFIG } from "@/config/gtc";
 
-export const metadata = { title: "Preview privacy notice — Gujarat Time Watch Company" };
+export const metadata = {
+  title: "Privacy Notice — GTC (Gujarat Time Watch Company)",
+  description:
+    "How Gujarat Time Watch Company collects, uses, and protects your pre-booking details.",
+};
 
 export default function PrivacyPage() {
   return (
-    <main className="mx-auto max-w-2xl space-y-6 px-6 py-16 leading-7">
-      <Link className="text-[#edd1a1]" href="/">GTC · Return to preview</Link>
-      <h1 className="font-display text-5xl">Preview privacy notice</h1>
-      <p>Use fictional details only. The preview uses your sample name for a greeting, city for the booking summary, and email and phone for checkout. Entered answers stay in page memory until you start a test booking.</p>
-      <p>When test payments are enabled, the server records the sample details, consent, offer and test payment references. Razorpay handles payment authentication. Use its test payment methods only. Test receipts are stored privately and any enabled email delivery goes to a sandbox inbox.</p>
-      <p>A private cookie connects this browser to its test booking for up to 24 hours. Your motion preference is saved on this device. Optional marketing consent is separate from booking consent. The preview sends no marketing messages.</p>
-      <p>Production data collection, age handling and retention terms are pending approval.</p>
+    <main className="min-h-screen bg-[#0b0e18] px-6 py-12 text-[#f4f1ea] sm:px-8 sm:py-16">
+      <div className="mx-auto max-w-2xl">
+        <div className="mb-10 flex items-center justify-between border-b border-[rgba(244,241,234,0.1)] pb-6">
+          <div>
+            <p className="font-mono text-xs text-[#c7a67b]">GTC</p>
+            <p className="text-sm text-[#c2beb6]">{GTC_CONFIG.brand.fullName}</p>
+          </div>
+          <Link
+            href="/"
+            className="inline-flex min-h-11 items-center rounded-lg border border-[rgba(244,241,234,0.14)] px-4 text-sm text-[#f4f1ea] transition-colors hover:border-[rgba(199,166,123,0.5)] hover:bg-[#111523]"
+          >
+            Return to pre-booking
+          </Link>
+        </div>
+
+        <h1 className="font-display text-4xl font-medium tracking-tight text-[#f4f1ea] sm:text-5xl">
+          Privacy Notice
+        </h1>
+        <p className="mt-4 text-base leading-relaxed text-[#c2beb6]">
+          {GTC_CONFIG.brand.fullName} ({GTC_CONFIG.brand.shortName}) collects only the information
+          needed to process your pre-booking, verify checkout payments via Razorpay, and issue
+          authorized booking documentation.
+        </p>
+
+        <section className="mt-10 space-y-8 border-t border-[rgba(244,241,234,0.1)] pt-8">
+          <div>
+            <h2 className="text-lg font-medium text-[#f4f1ea]">1. Information we collect</h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#c2beb6]">
+              We collect your first name, age bracket confirmation, city, email address, phone
+              number, and billing/delivery address (street, state, PIN code). GTC never collects
+              or stores card numbers, UPI PINs, OTPs, or banking passwords — checkout authentication
+              runs directly within Razorpay Standard Checkout.
+            </p>
+          </div>
+
+          <div>
+            <h2 className="text-lg font-medium text-[#f4f1ea]">2. Purpose of processing</h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#c2beb6]">
+              Your details are used to record your pre-booking, reconcile payment status, generate
+              your billing receipt, and share release updates. Optional marketing messages remain
+              unchecked by default and are not required to pre-book.
+            </p>
+          </div>
+
+          <div>
+            <h2 className="text-lg font-medium text-[#f4f1ea]">3. Eligibility &amp; minors</h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#c2beb6]">
+              Online pre-booking payments are currently restricted to adults aged 18 years or
+              older pending an approved verifiable guardian-consent workflow. No contact details
+              or payment attempts are accepted when Under 18 is selected.
+            </p>
+          </div>
+
+          <div>
+            <h2 className="text-lg font-medium text-[#f4f1ea]">
+              4. Access, correction, and withdrawal of consent
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[#c2beb6]">
+              You may request access, correction, or deletion of your booking record, or withdraw
+              marketing consent, by contacting{" "}
+              <a
+                href={`mailto:${GTC_CONFIG.brand.privacyEmail}`}
+                className="text-[#c7a67b] underline underline-offset-4 hover:text-[#f4f1ea]"
+              >
+                {GTC_CONFIG.brand.privacyEmail}
+              </a>{" "}
+              with your booking reference.
+            </p>
+          </div>
+        </section>
+      </div>
     </main>
   );
 }

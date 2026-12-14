@@ -1,5 +1,12 @@
-// The previous free reservation endpoint cannot create or confirm paid bookings.
-// Historical local and Sheets records remain available to the operator.
-export function POST() {
-  return Response.json({ ok: false, error: "Please refresh and review the current offer." }, { status: 410 });
+import { NextResponse } from "next/server";
+
+export async function POST() {
+  return NextResponse.json(
+    {
+      ok: false,
+      error:
+        "This endpoint has migrated to /api/bookings with server-verified Razorpay checkout.",
+    },
+    { status: 410 }
+  );
 }

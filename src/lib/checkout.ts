@@ -1,4 +1,4 @@
-import type { ReservationFormState } from "@/types/reservation";
+import type { ReservationSubmission } from "@/lib/validation";
 import type { testOfferSchema } from "@/server/offer";
 import type { z } from "zod";
 
@@ -22,7 +22,7 @@ export interface BookingStatus {
   refunded: number;
   reviewRequired: boolean;
   documentReady: boolean;
-  customer?: ReservationFormState;
+  customer?: ReservationSubmission;
   offer: Offer;
 }
 

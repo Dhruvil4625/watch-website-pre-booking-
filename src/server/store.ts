@@ -3,7 +3,7 @@ import { mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { BookingStatus, Offer } from "@/lib/checkout";
-import type { ReservationFormState } from "@/types/reservation";
+import type { ReservationSubmission } from "@/lib/validation";
 
 let connection: DatabaseSync | undefined;
 
@@ -83,7 +83,7 @@ export function findBooking(column: "ref" | "session" | "order_id", value: strin
   return db().prepare(`SELECT * FROM bookings WHERE ${column} = ?`).get(value) as unknown as Booking | undefined;
 }
 
-export function reserve(session: string, customer: ReservationFormState, offer: Offer) {
+export function reserve(session: string, customer: ReservationSubmission, offer: Offer) {
   return transaction(() => {
     const existing = findBooking("session", session);
     if (existing) {

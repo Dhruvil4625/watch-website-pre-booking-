@@ -38,10 +38,10 @@ export function CinematicInput({
     [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(" ") || undefined;
 
   return (
-    <div className="field">
+    <div className="space-y-2.5">
       <label
         htmlFor={inputId}
-        className="sr-only"
+        className="block text-sm font-medium text-[#c2beb6]"
       >
         {label}
       </label>
@@ -54,7 +54,7 @@ export function CinematicInput({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.nativeEvent.isComposing && onSubmit) {
+          if (e.key === "Enter" && onSubmit) {
             e.preventDefault();
             onSubmit();
           }
@@ -64,7 +64,7 @@ export function CinematicInput({
         required={required}
         aria-invalid={Boolean(error)}
         aria-describedby={describedBy}
-        enterKeyHint="next"
+        className="min-h-12 w-full rounded-lg border border-[rgba(244,241,234,0.2)] bg-[rgba(17,21,35,0.78)] px-4 py-3 text-base text-[#f4f1ea] placeholder-[#8b8d9c] backdrop-blur-md transition-colors focus:border-[#c7a67b] focus:outline-none focus-visible:outline-none sm:text-lg"
       />
 
       {hint ? (
@@ -73,9 +73,9 @@ export function CinematicInput({
         </p>
       ) : null}
 
-      <div aria-live="polite" className="error">
+      <div aria-live="polite" className="min-h-5">
         {error ? (
-          <p id={errorId}>
+          <p id={errorId} className="text-xs font-medium text-[#e5857b]">
             {error}
           </p>
         ) : null}
