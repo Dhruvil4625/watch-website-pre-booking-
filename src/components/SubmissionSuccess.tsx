@@ -2,7 +2,10 @@
 
 import { Check, Copy, FileDown, RotateCcw } from "lucide-react";
 import { motion } from "motion/react";
+import Image from "next/image";
+import Link from "next/link";
 import { useState } from "react";
+import { GTC_CONFIG } from "@/config/gtc";
 import { GTC_EASE } from "@/lib/motion";
 import { formatInrFromPaise } from "@/lib/validation";
 import type { ReservationFormState } from "@/types/reservation";
@@ -75,14 +78,30 @@ export function SubmissionSuccess({
 
       <div className="rounded-xl border border-[rgba(199,166,123,0.42)] bg-[rgba(17,21,35,0.82)] p-5 backdrop-blur-md sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-xs text-[#8b8d9c]">Booking reference</p>
-            <p
-              data-testid="booking-reference"
-              className="mt-1 font-mono text-2xl font-medium tracking-wide tabular-nums text-[#f4f1ea] sm:text-3xl"
+          <div className="flex items-center gap-3.5">
+            <Link
+              href="/"
+              aria-label="GTC official logo link"
+              className="hidden shrink-0 rounded-lg border border-[rgba(199,166,123,0.32)] bg-[rgba(11,14,24,0.65)] p-1.5 transition-opacity hover:opacity-90 sm:inline-flex"
             >
-              {reservation.bookingReference}
-            </p>
+              <Image
+                src={GTC_CONFIG.brand.logoUrl}
+                alt="GTC crest"
+                width={512}
+                height={391}
+                unoptimized
+                className="h-8 w-auto object-contain"
+              />
+            </Link>
+            <div>
+              <p className="text-xs text-[#8b8d9c]">Booking reference</p>
+              <p
+                data-testid="booking-reference"
+                className="mt-1 font-mono text-2xl font-medium tracking-wide tabular-nums text-[#f4f1ea] sm:text-3xl"
+              >
+                {reservation.bookingReference}
+              </p>
+            </div>
           </div>
 
           <button

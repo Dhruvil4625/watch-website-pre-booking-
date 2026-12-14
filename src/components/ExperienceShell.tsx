@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import {
   type FocusEvent,
@@ -21,6 +22,7 @@ interface ExperienceShellProps {
   isInputFocused: boolean;
   onInputFocusChange: (focused: boolean) => void;
   onToggleReducedMotion: () => void;
+  onBrandClick?: () => void;
   stageSlot: ReactNode;
   glimpseSlot?: ReactNode;
   children: ReactNode;
@@ -44,6 +46,7 @@ export function ExperienceShell({
   isInputFocused,
   onInputFocusChange,
   onToggleReducedMotion,
+  onBrandClick,
   stageSlot,
   glimpseSlot,
   children,
@@ -112,9 +115,27 @@ export function ExperienceShell({
       {/* Discreet Perimeter Header */}
       <header className="relative z-10 w-full">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-4 sm:px-8 sm:py-5">
-          <div className="flex items-center gap-2.5">
-            <span className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[rgba(199,166,123,0.45)] bg-[rgba(11,14,24,0.55)] font-mono text-xs font-medium text-[#c7a67b] backdrop-blur-sm">
-              G
+          <Link
+            href="/"
+            onClick={(e) => {
+              if (onBrandClick) {
+                e.preventDefault();
+                onBrandClick();
+              }
+            }}
+            aria-label="GTC — Gujarat Time Watch Company home"
+            className="group flex items-center gap-2.5 rounded-lg transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c7a67b]"
+          >
+            <span className="inline-flex h-8 items-center justify-center rounded-md border border-[rgba(199,166,123,0.38)] bg-[rgba(11,14,24,0.62)] px-1.5 py-1 backdrop-blur-sm sm:h-9">
+              <Image
+                src={GTC_CONFIG.brand.logoUrl}
+                alt="GTC official crest"
+                width={512}
+                height={391}
+                unoptimized
+                priority
+                className="h-full w-auto object-contain"
+              />
             </span>
             <div className="leading-tight">
               <p className="text-sm font-medium tracking-wide text-[#f4f1ea]">
@@ -124,7 +145,7 @@ export function ExperienceShell({
                 {GTC_CONFIG.brand.fullName}
               </p>
             </div>
-          </div>
+          </Link>
 
           <div className="flex items-center gap-2.5 sm:gap-4">
             {showProgress ? (
@@ -156,9 +177,28 @@ export function ExperienceShell({
       {/* Discreet Perimeter Footer */}
       <footer className="relative z-10 w-full">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4 text-xs text-[#d0ccc4] sm:px-8">
-          <span>
-            {GTC_CONFIG.brand.fullName} {GTC_CONFIG.brand.location}
-          </span>
+          <Link
+            href="/"
+            onClick={(e) => {
+              if (onBrandClick) {
+                e.preventDefault();
+                onBrandClick();
+              }
+            }}
+            className="inline-flex items-center gap-2 transition-colors hover:text-[#f4f1ea]"
+          >
+            <Image
+              src={GTC_CONFIG.brand.logoUrl}
+              alt=""
+              width={512}
+              height={391}
+              unoptimized
+              className="h-4 w-auto object-contain opacity-90"
+            />
+            <span>
+              {GTC_CONFIG.brand.fullName} {GTC_CONFIG.brand.location}
+            </span>
+          </Link>
           <Link
             href="/privacy"
             className="text-[#f4f1ea] underline underline-offset-4 transition-colors hover:text-[#c7a67b]"

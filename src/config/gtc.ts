@@ -11,6 +11,7 @@ export const GTC_CONFIG = {
     fullName: "Gujarat Time Watch Company",
     location: "Surat, 2026, India",
     privacyEmail: "privacy@gtcwatches.in",
+    logoUrl: "/brand/gtc-logo.png",
   },
   panorama: {
     url: "/panoramas/gtc-panorama.jpg",

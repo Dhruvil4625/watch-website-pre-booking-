@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import { GTC_CONFIG } from "@/config/gtc";
 
@@ -13,10 +14,23 @@ export default function PrivacyPage() {
       <div aria-hidden="true" className="notice-landscape" style={{ backgroundImage: `url(${GTC_CONFIG.panorama.url})` }} />
       <div className="relative mx-auto max-w-2xl">
         <div className="mb-10 flex items-center justify-between border-b border-[rgba(244,241,234,0.1)] pb-6">
-          <div>
-            <p className="font-mono text-xs text-[#c7a67b]">GTC</p>
-            <p className="text-sm text-[#c2beb6]">{GTC_CONFIG.brand.fullName}</p>
-          </div>
+          <Link
+            href="/"
+            className="flex items-center gap-3 rounded-lg transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c7a67b]"
+          >
+            <Image
+              src={GTC_CONFIG.brand.logoUrl}
+              alt="GTC official crest"
+              width={512}
+              height={391}
+              unoptimized
+              className="h-9 w-auto object-contain"
+            />
+            <div>
+              <p className="font-mono text-xs text-[#c7a67b]">GTC</p>
+              <p className="text-sm text-[#c2beb6]">{GTC_CONFIG.brand.fullName}</p>
+            </div>
+          </Link>
           <Link
             href="/"
             className="inline-flex min-h-11 items-center rounded-lg border border-[rgba(244,241,234,0.14)] px-4 text-sm text-[#f4f1ea] transition-colors hover:border-[rgba(199,166,123,0.5)] hover:bg-[#111523]"

@@ -1,6 +1,7 @@
 "use client";
 
 import { MotionConfig } from "motion/react";
+import Image from "next/image";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatedHeadline } from "@/components/AnimatedHeadline";
@@ -568,6 +569,7 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
         amount: orderJson.amountPaise,
         currency: orderJson.currency ?? "INR",
         name: "GTC — Gujarat Time Watch Company",
+        image: `${window.location.origin}${GTC_CONFIG.brand.logoUrl}`,
         description:
           orderJson.paymentMode === "test"
             ? `TEST MODE Pre-Booking (${orderJson.bookingReference})`
@@ -655,6 +657,9 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
         isInputFocused={isInputFocused || checkoutModalOpen || isProcessingCheckout}
         onInputFocusChange={setIsInputFocused}
         onToggleReducedMotion={handleToggleReducedMotion}
+        onBrandClick={() => {
+          if (!isProcessingCheckout) jumpToScene("opening");
+        }}
         stageSlot={
           <GujaratStage
             phase={activeStagePhase}
@@ -696,6 +701,26 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
             labelledBy="scene-opening-title"
             reducedMotion={reducedMotion}
           >
+            <Link
+              href="/"
+              onClick={(e) => {
+                e.preventDefault();
+                handleBegin();
+              }}
+              aria-label="GTC — Begin pre-booking"
+              className="inline-flex w-fit items-center rounded-xl border border-[rgba(199,166,123,0.34)] bg-[rgba(11,14,24,0.62)] px-3 py-2 backdrop-blur-sm transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c7a67b]"
+            >
+              <Image
+                src={GTC_CONFIG.brand.logoUrl}
+                alt="GTC — Gujarat Time Watch Company official logo"
+                width={512}
+                height={391}
+                unoptimized
+                priority
+                className="h-10 w-auto object-contain sm:h-11"
+              />
+            </Link>
+
             <AnimatedHeadline
               id="scene-opening-title"
               eyebrow="Gujarat Time Watch Company"
