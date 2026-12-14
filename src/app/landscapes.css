@@ -1,0 +1,126 @@
+.gujarat-stage, .notice-landscape {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #090d17;
+}
+
+.landscape-view, .landscape, .landscape canvas,
+.landscape-light, .gujarat-stage::after, .notice-landscape::after {
+  position: absolute;
+  inset: 0;
+}
+
+.landscape canvas { width: 100%; height: 100%; }
+.landscape-view { inset: -3%; }
+.gujarat-stage[data-motion="full"] .landscape-view {
+  transform: translate3d(var(--look-x, 0%), var(--look-y, 0%), 0);
+  transition: transform 950ms cubic-bezier(.17,.76,.28,1);
+}
+
+.gujarat-stage[data-motion="full"] .landscape-light {
+  background: radial-gradient(ellipse 24rem 21rem at var(--light-x, 74%) var(--light-y, 46%), #ffcf802b, transparent);
+}
+
+.landscape + .landscape {
+  animation: arrive 660ms ease-in-out both;
+}
+.gujarat-stage[data-motion="reduced"] .landscape + .landscape {
+  animation-duration: 1ms;
+}
+
+@keyframes arrive {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.gujarat-stage::after {
+  content: "";
+  background:
+    linear-gradient(180deg, #080c18a6, transparent 17%, transparent 78%, #060811c9),
+    linear-gradient(90deg, #080a13d6, #0a0d18be 30%, #090c178c 48%, transparent 72%);
+}
+
+.notice-landscape {
+  background-size: cover;
+  background-position: center;
+}
+.notice-landscape::after {
+  content: "";
+  background: linear-gradient(90deg, #080b16aa, #080b16ed 30% 70%, #080b16aa);
+}
+
+#scene-opening-title {
+  font-size: clamp(4.25rem, 7vw, 6.1rem);
+  line-height: .94;
+  max-width: 100%;
+  letter-spacing: -.045em;
+  margin: .2em 0 .25em;
+}
+#scene-opening-title em {
+  display: block;
+  color: #f1d0a0;
+  font-weight: 400;
+}
+.booking-layout p:has(+ #scene-opening-title) {
+  text-transform: uppercase;
+  letter-spacing: .18em;
+  font-size: .68rem;
+  color: #f4d7ac;
+}
+#scene-opening-title + p { max-width: 26rem; }
+
+.booking-world { touch-action: pan-y pinch-zoom; }
+.booking-world button:not(:disabled) { cursor: pointer; }
+.booking-layout :is(h1,h2) { text-wrap: balance; }
+.booking-layout { overflow-wrap: anywhere; }
+.booking-detail:has([data-glimpse-status="missing"]) {
+  align-self: flex-end;
+  margin-bottom: 2vh;
+}
+.booking-detail [data-glimpse-status="missing"] { justify-content: end; }
+
+@media (max-width: 1023px) {
+  .booking-layout {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 1rem;
+    max-width: 42rem;
+    padding-top: clamp(6rem, 22svh, 16rem);
+    padding-bottom: 4svh;
+  }
+  .booking-detail { flex: none; }
+  .booking-detail:has([data-glimpse-status="missing"]) {
+    align-self: start;
+    margin: 0;
+  }
+  .landscape-view { bottom: 20%; }
+  .gujarat-stage::after {
+    background: linear-gradient(180deg, #070b17a8, transparent 18%, #080b1614 30%, #080b16c9 49%, #080b16 79%);
+  }
+  .gujarat-stage[data-scene="opening"] .landscape-view { bottom: 31%; }
+  .gujarat-stage[data-scene="opening"]::after {
+    background: linear-gradient(180deg, #070b17a8, transparent 20% 32%, #080b16ae 51%, #080b16 68%);
+  }
+  /* Scroll with the form to keep long answers legible over bright sky. */
+  .booking-layout > :first-child { position: relative; }
+  .booking-layout > :first-child::before {
+    content: "";
+    position: absolute;
+    inset: -9rem calc(50% - 50vw) -4svh;
+    background: linear-gradient(transparent, #080b1680 9rem, #080b16c9 70%);
+    z-index: -1;
+    pointer-events: none;
+  }
+  .booking-layout [role="radiogroup"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .booking-layout [role="radio"] { padding: .7rem; }
+  #scene-opening-title { font-size: clamp(2.85rem, 14vw, 5.5rem); }
+  .booking-world footer > div { font-size: .68rem; gap: .6rem; }
+}
+
+@media (max-height: 600px) and (max-width: 1023px) {
+  .booking-layout { padding-top: 2rem; }
+  .booking-world .gujarat-stage[data-scene]::after { background: #080b16bf; }
+}

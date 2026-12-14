@@ -1,6 +1,12 @@
 # GTC pre-booking preview
 
-Use Node.js 24 with the built-in SQLite module. From the repository root run `npm ci` and `npm run dev`. Use sample details only. The default journey ends at review. The approved-image list in `src/config/glimpses.ts` is empty until the founder supplies already cropped files.
+Use Node.js 24 with the built-in SQLite module. From the repository root run `npm ci` and `npm run dev`. Use sample details only. The default journey ends at review. The watch image slots in `src/config/glimpses.ts` show neutral placeholders until you add the founder-approved partial images and rebuild.
+
+## Interactive landscapes
+
+Each booking step has its own AI-generated Gujarat landscape in `public/landscapes/`. Edit the scene mapping, portrait focal points and waterlines in `src/config/scenes.ts`. The original panorama backs the privacy notice and serves as the fallback if a landscape fails to load.
+
+Move the pointer or drag horizontally to shift the view and follow the light. The canvas adds reflections and drifting particles. Focusing a field pauses the effects. Reduced motion keeps the individual scenes and disables the animation. The page uses local WebP files and needs no WebGL or external media service.
 
 ## Verify locally
 

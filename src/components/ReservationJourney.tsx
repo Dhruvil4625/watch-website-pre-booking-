@@ -97,26 +97,19 @@ function loadRazorpayCheckoutScript(): Promise<boolean> {
   return razorpayScriptPromise;
 }
 
-export function ReservationJourney() {
+export function ReservationJourney({ availableGlimpses }: { availableGlimpses: string[] }) {
   const osPrefersReduced = useOsReducedMotion();
   const [motionOverride, setMotionOverride] = useMotionOverride();
   const { draft, updateDraft, clearDraft } = useReservationDraft();
 
   const [transitionPhase, setTransitionPhase] = useState<TransitionPhase>("idle");
   const [pendingStage, setPendingStage] = useState<StagePhase | null>(null);
-  const [sweepTrigger, setSweepTrigger] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isProcessingCheckout, setIsProcessingCheckout] = useState(false);
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
   const [isInputFocused, setIsInputFocused] = useState(false);
   const [offer, setOffer] = useState<OfferSnapshot | null>(null);
-  const [pointer, setPointer] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [dragLook, setDragLook] = useState<{ yaw: number; pitch: number }>({
-    yaw: 0,
-    pitch: 0,
-  });
-
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
   const scene = draft.scene;
@@ -271,14 +264,6 @@ export function ReservationJourney() {
     setMotionOverride(!reducedMotion);
   }, [reducedMotion, setMotionOverride]);
 
-  const handlePointerChange = useCallback((x: number, y: number) => {
-    setPointer({ x, y });
-  }, []);
-
-  const handleDragLookChange = useCallback((yaw: number, pitch: number) => {
-    setDragLook({ yaw, pitch });
-  }, []);
-
   const currentSceneIndex = GTC_CONFIG.sceneOrder.indexOf(scene);
   const progressStepIndex = PROGRESS_SCENES.indexOf(scene);
   const showProgress =
@@ -301,6 +286,7 @@ export function ReservationJourney() {
   const jumpToScene = useCallback(
     (target: SceneId) => {
       clearTransitionTimers();
+      setIsInputFocused(false);
       setPendingStage(null);
       setTransitionPhase("idle");
       setErrorMessage(null);
@@ -314,22 +300,20 @@ export function ReservationJourney() {
   );
 
   const transitionForwardTo = useCallback(
-    (target: SceneId, options?: { isBegin?: boolean; triggerSweep?: boolean }) => {
+    (target: SceneId, options?: { isBegin?: boolean }) => {
       if (reducedMotion) {
-        if (options?.triggerSweep) setSweepTrigger((n) => n + 1);
         jumpToScene(target);
         return;
       }
 
       clearTransitionTimers();
+      // Enter can unmount a focused input without firing blur.
+      setIsInputFocused(false);
       setErrorMessage(null);
       setStatusMessage(null);
       setTransitionPhase("exiting");
 
       const exitTimer = setTimeout(() => {
-        if (options?.triggerSweep) {
-          setSweepTrigger((n) => n + 1);
-        }
         setPendingStage(options?.isBegin ? "entering" : target);
         setTransitionPhase("shifting");
 
@@ -385,9 +369,7 @@ export function ReservationJourney() {
 
     const nextScene = GTC_CONFIG.sceneOrder[currentSceneIndex + 1];
     if (nextScene) {
-      transitionForwardTo(nextScene, {
-        triggerSweep: scene === "name",
-      });
+      transitionForwardTo(nextScene);
     }
   };
 
@@ -670,27 +652,21 @@ export function ReservationJourney() {
         showProgress={showProgress}
         reducedMotion={reducedMotion}
         isOsMotionDefault={isOsMotionDefault}
-        isInputFocused={isInputFocused || checkoutModalOpen}
+        isInputFocused={isInputFocused || checkoutModalOpen || isProcessingCheckout}
         onInputFocusChange={setIsInputFocused}
         onToggleReducedMotion={handleToggleReducedMotion}
-        onPointerChange={handlePointerChange}
-        onDragLookChange={handleDragLookChange}
         stageSlot={
           <GujaratStage
             phase={activeStagePhase}
-            pointerX={pointer.x}
-            pointerY={pointer.y}
-            dragYawOffset={dragLook.yaw}
-            dragPitchOffset={dragLook.pitch}
-            isInputFocused={isInputFocused || checkoutModalOpen}
+            isInputFocused={isInputFocused || checkoutModalOpen || isProcessingCheckout}
             reducedMotion={reducedMotion}
-            sweepTrigger={sweepTrigger}
           />
         }
         glimpseSlot={
           activeGlimpse ? (
             <WatchGlimpse
               glimpse={activeGlimpse}
+              available={availableGlimpses.includes(activeGlimpse.id)}
               revealed={transitionPhase !== "exiting"}
               reducedMotion={reducedMotion}
             />
@@ -701,7 +677,7 @@ export function ReservationJourney() {
           <div className="flex min-h-36 flex-col items-start justify-end space-y-4">
             {pendingStage === "entering" ? (
               <p className="font-mono text-xs text-[#c7a67b]">
-                Turning toward the terrace
+                Entering the stepwell
               </p>
             ) : null}
             <button
@@ -722,9 +698,9 @@ export function ReservationJourney() {
           >
             <AnimatedHeadline
               id="scene-opening-title"
-              eyebrow="GTC · Gujarat Time Watch Company"
-              headline="A new chapter in time."
-              subheadline="Enter an interactive Gujarat landscape, uncover approved glimpses of our unrevealed timepiece, and review pre-booking terms before checkout."
+              eyebrow="Gujarat Time Watch Company"
+              headline={<>A new chapter <em>in time.</em></>}
+              subheadline="Journey through Gujarat as we introduce our timepiece, one detail at a time."
               reducedMotion={reducedMotion}
             />
 
@@ -744,7 +720,7 @@ export function ReservationJourney() {
               </div>
             ) : null}
 
-            <div className="relative inline-block pt-2">
+            <div className="relative w-fit pt-2">
               {!reducedMotion ? (
                 <span
                   aria-hidden="true"

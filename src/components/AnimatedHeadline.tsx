@@ -7,7 +7,7 @@ interface AnimatedHeadlineProps {
   id?: string;
   eyebrow?: string;
   personalizedName?: string;
-  headline: string;
+  headline: React.ReactNode;
   subheadline?: string;
   reducedMotion: boolean;
   as?: "h1" | "h2";

@@ -21,8 +21,6 @@ interface ExperienceShellProps {
   isInputFocused: boolean;
   onInputFocusChange: (focused: boolean) => void;
   onToggleReducedMotion: () => void;
-  onPointerChange: (x: number, y: number) => void;
-  onDragLookChange: (yawOffset: number, pitchOffset: number) => void;
   stageSlot: ReactNode;
   glimpseSlot?: ReactNode;
   children: ReactNode;
@@ -46,63 +44,36 @@ export function ExperienceShell({
   isInputFocused,
   onInputFocusChange,
   onToggleReducedMotion,
-  onPointerChange,
-  onDragLookChange,
   stageSlot,
   glimpseSlot,
   children,
 }: ExperienceShellProps) {
   const finePointer = useFinePointer();
-  const dragOriginRef = useRef<{ x: number; y: number; pointerType: string } | null>(
-    null
-  );
+  const dragOriginRef = useRef<{ x: number; y: number } | null>(null);
 
-  const handlePointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (reducedMotion || isInputFocused || isInteractiveElement(e.target)) {
-      dragOriginRef.current = null;
-      return;
-    }
-    dragOriginRef.current = {
-      x: e.clientX,
-      y: e.clientY,
-      pointerType: e.pointerType,
-    };
-  };
-
-  const handlePointerMove = (e: PointerEvent<HTMLDivElement>) => {
+  // Update only the backdrop. The form never re-renders on pointer movement.
+  const handlePointerMove = (event: PointerEvent<HTMLDivElement>) => {
     if (reducedMotion || isInputFocused) return;
-
-    if (dragOriginRef.current) {
-      const dx = e.clientX - dragOriginRef.current.x;
-      const dy = e.clientY - dragOriginRef.current.y;
-
-      if (
-        dragOriginRef.current.pointerType === "touch" &&
-        Math.abs(dy) > Math.abs(dx) * 1.4 &&
-        Math.abs(dy) > 12
-      ) {
-        dragOriginRef.current = null;
-        onDragLookChange(0, 0);
-        return;
-      }
-
-      const yaw = Math.max(-12, Math.min(12, -(dx / 24)));
-      const pitch = Math.max(-6, Math.min(6, dy / 32));
-      onDragLookChange(yaw, pitch);
-      return;
-    }
-
-    if (!finePointer || e.pointerType !== "mouse") return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const nx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-    const ny = ((e.clientY - rect.top) / rect.height) * 2 - 1;
-    onPointerChange(nx, ny);
+    const drag = dragOriginRef.current;
+    if (!drag && (!finePointer || event.pointerType !== "mouse")) return;
+    const x = event.clientX / window.innerWidth;
+    const y = event.clientY / window.innerHeight;
+    const clamp = (n: number) => Math.max(-1, Math.min(1, n));
+    const offsetX = drag ? clamp((event.clientX - drag.x) / 160) : 0.5 - x;
+    const offsetY = drag ? clamp((event.clientY - drag.y) / 160) : 0.5 - y;
+    const style = event.currentTarget.style;
+    style.setProperty("--look-x", offsetX * 2.4 + "%");
+    style.setProperty("--look-y", offsetY * 2 + "%");
+    style.setProperty("--light-x", x * 100 + "%");
+    style.setProperty("--light-y", y * 100 + "%");
   };
 
-  const clearPointerAndDrag = () => {
+  const clearPointer = (event: PointerEvent<HTMLDivElement>) => {
     dragOriginRef.current = null;
-    onDragLookChange(0, 0);
-    onPointerChange(0, 0);
+    if (isInputFocused) return;
+    for (const name of ["--look-x", "--look-y", "--light-x", "--light-y"]) {
+      event.currentTarget.style.removeProperty(name);
+    }
   };
 
   const handleFocusCapture = (e: FocusEvent<HTMLElement>) => {
@@ -125,20 +96,17 @@ export function ExperienceShell({
 
   return (
     <div
-      onPointerDown={handlePointerDown}
+      onPointerDown={event => {
+        if (reducedMotion || isInputFocused || isInteractiveElement(event.target)) return;
+        dragOriginRef.current = { x: event.clientX, y: event.clientY };
+        handlePointerMove(event);
+      }}
       onPointerMove={handlePointerMove}
-      onPointerUp={() => {
-        dragOriginRef.current = null;
-        onDragLookChange(0, 0);
-      }}
-      onPointerCancel={() => {
-        dragOriginRef.current = null;
-        onDragLookChange(0, 0);
-      }}
-      onPointerLeave={clearPointerAndDrag}
-      className="relative flex min-h-[100dvh] flex-col justify-between text-[#f4f1ea]"
+      onPointerUp={event => { if (dragOriginRef.current) clearPointer(event); }}
+      onPointerCancel={clearPointer}
+      onPointerLeave={clearPointer}
+      className="booking-world relative flex min-h-[100dvh] flex-col justify-between text-[#f4f1ea]"
     >
-      {/* Full-viewport 360° Gujarat Panorama Stage (or branded fallback) */}
       {stageSlot}
 
       {/* Discreet Perimeter Header */}
@@ -179,18 +147,10 @@ export function ExperienceShell({
       <main
         onFocusCapture={handleFocusCapture}
         onBlurCapture={handleBlurCapture}
-        className={`relative z-10 mx-auto flex w-full flex-1 flex-col px-5 py-4 sm:px-8 sm:py-8 ${
-          glimpseSlot ? "max-w-5xl" : "max-w-2xl"
-        }`}
+        className="booking-layout relative z-10 mx-auto flex w-full max-w-6xl flex-1 items-center gap-6 px-5 py-6 sm:px-8 lg:gap-12"
       >
-        {glimpseSlot ? (
-          <div className="my-auto grid w-full grid-cols-1 items-center gap-6 py-2 lg:grid-cols-12 lg:gap-10">
-            <div className="order-1 lg:order-2 lg:col-span-5">{glimpseSlot}</div>
-            <div className="order-2 lg:order-1 lg:col-span-7">{children}</div>
-          </div>
-        ) : (
-          <div className="my-auto w-full py-2">{children}</div>
-        )}
+        <div className="w-full min-w-0 lg:w-[54%]">{children}</div>
+        {glimpseSlot && <div className="booking-detail min-w-0 flex-1">{glimpseSlot}</div>}
       </main>
 
       {/* Discreet Perimeter Footer */}
