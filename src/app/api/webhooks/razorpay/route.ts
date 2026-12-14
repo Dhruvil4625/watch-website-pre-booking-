@@ -1,0 +1,195 @@
+import { createHash } from "node:crypto";
+import { NextResponse } from "next/server";
+import { getDb, withWriteTransaction } from "@/server/db";
+import type { StoredBookingRow } from "@/server/bookingService";
+import { verifyWebhookSignature } from "@/server/razorpayService";
+import {
+  reconcilePaymentAuthorized,
+  reconcilePaymentCaptured,
+  reconcilePaymentFailed,
+  reconcilePaymentRefunded,
+} from "@/server/reconciliationService";
+
+interface WebhookPayload {
+  event?: string;
+  payload?: {
+    payment?: {
+      entity?: {
+        id: string;
+        order_id: string;
+        amount: number;
+        currency: string;
+        status: string;
+        error_code?: string | null;
+        error_description?: string | null;
+      };
+    };
+    order?: {
+      entity?: {
+        id: string;
+        amount: number;
+        amount_paid: number;
+        currency: string;
+        status: string;
+      };
+    };
+    refund?: {
+      entity?: {
+        id: string;
+        payment_id: string;
+      };
+    };
+  };
+}
+
+export async function POST(request: Request) {
+  const rawBody = await request.text();
+  const signature = request.headers.get("x-razorpay-signature");
+
+  if (!verifyWebhookSignature(rawBody, signature)) {
+    return NextResponse.json(
+      { ok: false, error: "Invalid webhook signature." },
+      { status: 401 }
+    );
+  }
+
+  let eventId = request.headers.get("x-razorpay-event-id")?.trim() || "";
+  if (!eventId) {
+    eventId = `sha256:${createHash("sha256").update(rawBody, "utf8").digest("hex")}`;
+  }
+
+  let parsed: WebhookPayload;
+  try {
+    parsed = JSON.parse(rawBody) as WebhookPayload;
+  } catch {
+    return NextResponse.json(
+      { ok: false, error: "Invalid JSON webhook payload." },
+      { status: 400 }
+    );
+  }
+
+  const eventType = parsed.event ?? "unknown";
+  const paymentEntity = parsed.payload?.payment?.entity;
+  const orderEntity = parsed.payload?.order?.entity;
+  const refundEntity = parsed.payload?.refund?.entity;
+
+  const orderId = paymentEntity?.order_id || orderEntity?.id || null;
+  const paymentId = paymentEntity?.id || refundEntity?.payment_id || null;
+  const now = new Date().toISOString();
+
+  // Deduplicate by gateway event identifier
+  const alreadyProcessed = withWriteTransaction((db) => {
+    const existing = db
+      .prepare("SELECT processing_state FROM webhook_events WHERE id = ?")
+      .get(eventId) as { processing_state: string } | undefined;
+
+    if (
+      existing &&
+      (existing.processing_state === "PROCESSED" ||
+        existing.processing_state === "IGNORED")
+    ) {
+      return true;
+    }
+
+    if (!existing) {
+      db.prepare(
+        `INSERT INTO webhook_events (
+          id, event_type, razorpay_order_id, razorpay_payment_id,
+          processing_state, received_at
+        ) VALUES (?, ?, ?, ?, 'RECEIVED', ?)`
+      ).run(eventId, eventType, orderId, paymentId, now);
+    }
+    return false;
+  });
+
+  if (alreadyProcessed) {
+    return NextResponse.json({ ok: true, deduplicated: true }, { status: 200 });
+  }
+
+  try {
+    const db = getDb();
+    let booking: StoredBookingRow | undefined;
+
+    if (orderId) {
+      booking = db
+        .prepare("SELECT * FROM bookings WHERE razorpay_order_id = ?")
+        .get(orderId) as unknown as StoredBookingRow | undefined;
+    }
+
+    if (eventType === "payment.captured" && paymentEntity && booking) {
+      await reconcilePaymentCaptured({
+        bookingId: booking.id,
+        razorpayOrderId: paymentEntity.order_id,
+        razorpayPaymentId: paymentEntity.id,
+        amountPaise: paymentEntity.amount,
+        currency: paymentEntity.currency,
+        verifiedVia: "webhook",
+      });
+    } else if (
+      eventType === "order.paid" &&
+      orderEntity &&
+      paymentEntity &&
+      booking
+    ) {
+      await reconcilePaymentCaptured({
+        bookingId: booking.id,
+        razorpayOrderId: orderEntity.id,
+        razorpayPaymentId: paymentEntity.id,
+        amountPaise: paymentEntity.amount,
+        currency: paymentEntity.currency,
+        verifiedVia: "webhook",
+      });
+    } else if (eventType === "payment.authorized" && paymentEntity && booking) {
+      reconcilePaymentAuthorized({
+        bookingId: booking.id,
+        razorpayOrderId: paymentEntity.order_id,
+        razorpayPaymentId: paymentEntity.id,
+        amountPaise: paymentEntity.amount,
+        verifiedVia: "webhook",
+      });
+    } else if (eventType === "payment.failed" && orderId) {
+      reconcilePaymentFailed({
+        bookingId: booking?.id,
+        razorpayOrderId: orderId,
+        razorpayPaymentId: paymentEntity?.id,
+        amountPaise: paymentEntity?.amount,
+        failureCode: paymentEntity?.error_code,
+        failureDescription: paymentEntity?.error_description,
+        verifiedVia: "webhook",
+      });
+    } else if (
+      (eventType === "refund.processed" || eventType === "payment.refunded") &&
+      paymentId
+    ) {
+      reconcilePaymentRefunded({
+        razorpayOrderId: orderId ?? undefined,
+        razorpayPaymentId: paymentId,
+      });
+    }
+
+    withWriteTransaction((d) => {
+      d.prepare(
+        `UPDATE webhook_events
+         SET processing_state = ?, processed_at = ?
+         WHERE id = ?`
+      ).run(
+        booking || paymentId ? "PROCESSED" : "IGNORED",
+        new Date().toISOString(),
+        eventId
+      );
+    });
+
+    return NextResponse.json({ ok: true }, { status: 200 });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Webhook processing error";
+    withWriteTransaction((d) => {
+      d.prepare(
+        `UPDATE webhook_events
+         SET processing_state = 'FAILED', error_message = ?, processed_at = ?
+         WHERE id = ?`
+      ).run(message, new Date().toISOString(), eventId);
+    });
+    console.error("[GTC] Webhook processing failed:", err);
+    return NextResponse.json({ ok: false, error: message }, { status: 500 });
+  }
+}

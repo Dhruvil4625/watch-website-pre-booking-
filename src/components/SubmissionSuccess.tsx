@@ -1,9 +1,10 @@
 "use client";
 
-import { Check, Copy, RotateCcw } from "lucide-react";
+import { Check, Copy, FileDown, RotateCcw } from "lucide-react";
 import { motion } from "motion/react";
 import { useState } from "react";
 import { GTC_EASE } from "@/lib/motion";
+import { formatInrFromPaise } from "@/lib/validation";
 import type { ReservationFormState } from "@/types/reservation";
 
 interface SubmissionSuccessProps {
@@ -19,14 +20,28 @@ export function SubmissionSuccess({
 }: SubmissionSuccessProps) {
   const [copied, setCopied] = useState(false);
 
+  const isTestMode = reservation.paymentMode === "test";
+  const isRefunded = reservation.bookingStatus === "REFUNDED";
+  const displayAmount =
+    reservation.amountPaidPaise !== null
+      ? formatInrFromPaise(reservation.amountPaidPaise)
+      : reservation.amountDuePaise !== null
+        ? formatInrFromPaise(reservation.amountDuePaise)
+        : "—";
+
+  const documentDownloadHref =
+    reservation.bookingId && reservation.bookingToken
+      ? `/api/bookings/${encodeURIComponent(reservation.bookingId)}/document?token=${encodeURIComponent(reservation.bookingToken)}`
+      : null;
+
   const handleCopy = async () => {
-    if (!reservation.reservationId || typeof navigator === "undefined") return;
+    if (!reservation.bookingReference || typeof navigator === "undefined") return;
     try {
-      await navigator.clipboard.writeText(reservation.reservationId);
+      await navigator.clipboard.writeText(reservation.bookingReference);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // Clipboard may be restricted in some contexts; keep UI resilient.
+      // Clipboard may be blocked in restricted contexts.
     }
   };
 
@@ -38,24 +53,35 @@ export function SubmissionSuccess({
       className="space-y-6"
     >
       <div className="space-y-3">
-        <p className="font-mono text-xs text-[#c7a67b]">Pre-booking confirmed</p>
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-mono text-xs text-[#c7a67b]">
+            {isRefunded ? "Payment refunded" : "Payment verified · Confirmed"}
+          </p>
+          {isTestMode ? (
+            <span className="rounded border border-[rgba(199,166,123,0.45)] bg-[rgba(199,166,123,0.14)] px-2 py-0.5 font-mono text-[11px] text-[#e8cfab]">
+              TEST MODE
+            </span>
+          ) : null}
+        </div>
         <h1 className="font-display text-3xl font-medium leading-[1.12] tracking-tight text-[#f4f1ea] sm:text-4xl lg:text-5xl">
-          Your place in GTC time is reserved.
+          {isRefunded
+            ? `Your GTC booking (${reservation.firstName}) has been refunded.`
+            : `Thank you, ${reservation.firstName}. Your GTC pre-booking is confirmed.`}
         </h1>
         <p className="max-w-lg text-sm leading-relaxed text-[#c2beb6] sm:text-base">
-          Keep this ID. We’ll contact you with the next pre-order update.
+          The complete watch design remains unrevealed. Keep your verified reference and receipt below.
         </p>
       </div>
 
-      <div className="rounded-xl border border-[rgba(199,166,123,0.42)] bg-[rgba(17,21,35,0.78)] p-5 backdrop-blur-md sm:p-6">
+      <div className="rounded-xl border border-[rgba(199,166,123,0.42)] bg-[rgba(17,21,35,0.82)] p-5 backdrop-blur-md sm:p-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
-            <p className="text-xs text-[#8b8d9c]">Reservation reference</p>
+            <p className="text-xs text-[#8b8d9c]">Booking reference</p>
             <p
-              data-testid="reservation-id"
+              data-testid="booking-reference"
               className="mt-1 font-mono text-2xl font-medium tracking-wide tabular-nums text-[#f4f1ea] sm:text-3xl"
             >
-              {reservation.reservationId}
+              {reservation.bookingReference}
             </p>
           </div>
 
@@ -72,7 +98,7 @@ export function SubmissionSuccess({
             ) : (
               <>
                 <Copy className="h-4 w-4 text-[#c2beb6]" strokeWidth={1.5} aria-hidden="true" />
-                <span>Copy ID</span>
+                <span>Copy Reference</span>
               </>
             )}
           </button>
@@ -80,18 +106,56 @@ export function SubmissionSuccess({
 
         <dl className="mt-5 grid grid-cols-1 gap-3 border-t border-[rgba(244,241,234,0.08)] pt-4 text-sm sm:grid-cols-3">
           <div>
-            <dt className="text-xs text-[#8b8d9c]">Name</dt>
-            <dd className="mt-0.5 font-medium text-[#f4f1ea]">{reservation.firstName}</dd>
+            <dt className="text-xs text-[#8b8d9c]">Amount paid</dt>
+            <dd data-testid="paid-amount" className="mt-0.5 font-medium text-[#f4f1ea]">
+              {displayAmount}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#8b8d9c]">Receipt number</dt>
+            <dd data-testid="document-number" className="mt-0.5 font-mono text-xs text-[#e2ded6]">
+              {reservation.documentNumber || "Generating"}
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#8b8d9c]">Gateway payment ID</dt>
+            <dd className="mt-0.5 truncate font-mono text-xs text-[#e2ded6]">
+              {reservation.razorpayPaymentId || "—"}
+            </dd>
           </div>
           <div>
             <dt className="text-xs text-[#8b8d9c]">City</dt>
-            <dd className="mt-0.5 font-medium text-[#f4f1ea]">{reservation.city}</dd>
+            <dd className="mt-0.5 text-[#f4f1ea]">{reservation.city}</dd>
           </div>
           <div>
             <dt className="text-xs text-[#8b8d9c]">Email</dt>
-            <dd className="mt-0.5 truncate font-medium text-[#f4f1ea]">{reservation.email}</dd>
+            <dd className="mt-0.5 truncate text-[#f4f1ea]">{reservation.email}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-[#8b8d9c]">Email confirmation</dt>
+            <dd className="mt-0.5 text-xs text-[#c2beb6]">
+              {reservation.notificationStatus === "SENT"
+                ? "Confirmation email sent"
+                : "Download PDF below (email transport not configured)"}
+            </dd>
           </div>
         </dl>
+
+        {documentDownloadHref ? (
+          <div className="mt-5 flex flex-wrap items-center gap-3 border-t border-[rgba(244,241,234,0.08)] pt-4">
+            <a
+              href={documentDownloadHref}
+              download={`${reservation.documentNumber || reservation.bookingReference}.pdf`}
+              data-testid="download-receipt-link"
+              className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[#f4f1ea] px-4 py-2.5 text-xs font-medium text-[#0b0e18] transition-colors hover:bg-[#e6e1d7]"
+            >
+              <FileDown className="h-4 w-4" strokeWidth={1.5} aria-hidden="true" />
+              <span>
+                {isTestMode ? "Download Test Receipt (PDF)" : "Download Receipt (PDF)"}
+              </span>
+            </a>
+          </div>
+        ) : null}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-4 pt-2">

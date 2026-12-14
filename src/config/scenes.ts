@@ -9,7 +9,7 @@ export interface PanoramaStepView {
   yawDeg: number;
   /** Vertical viewing angle in degrees (-35..35). Positive tilts toward the sky; negative toward stone steps. */
   pitchDeg: number;
-  /** Desktop vertical field of view in degrees (~56-64). Portrait mobile automatically widens slightly for framing. */
+  /** Desktop vertical field of view in degrees (~56-68). */
   fov: number;
   /** Camera turn duration in seconds when entering this step. */
   transitionDuration: number;
@@ -25,8 +25,6 @@ export interface PanoramaStepView {
  * Per-step panoramic viewing directions for GTC.
  * Adjust yawDeg, pitchDeg, fov, and transitionDuration here to refine
  * where the camera looks inside /panoramas/gtc-panorama.jpg at each question.
- *
- * Uses clear 32°-80° panoramic turns across the 360° stepwell and Rann horizon.
  */
 export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
   opening: {
@@ -56,7 +54,7 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
     scrimStrength: 0.28,
     steadyForInput: true,
   },
-  "adult-check": {
+  "about-age": {
     yawDeg: 46,
     pitchDeg: -2,
     fov: 64,
@@ -65,16 +63,16 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
     scrimStrength: 0.28,
     steadyForInput: false,
   },
-  "contact-email": {
+  "contact-city": {
     yawDeg: 94,
     pitchDeg: 2,
     fov: 65,
     transitionDuration: 0.85,
-    foregroundAccent: "quiet",
-    scrimStrength: 0.32,
+    foregroundAccent: "none",
+    scrimStrength: 0.3,
     steadyForInput: true,
   },
-  "contact-phone": {
+  "contact-email": {
     yawDeg: 142,
     pitchDeg: 5,
     fov: 66,
@@ -83,7 +81,7 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
     scrimStrength: 0.32,
     steadyForInput: true,
   },
-  "contact-city": {
+  "contact-phone": {
     yawDeg: -165,
     pitchDeg: 3,
     fov: 66,
@@ -92,9 +90,18 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
     scrimStrength: 0.32,
     steadyForInput: true,
   },
+  "billing-delivery": {
+    yawDeg: -124,
+    pitchDeg: 4,
+    fov: 66,
+    transitionDuration: 0.8,
+    foregroundAccent: "quiet",
+    scrimStrength: 0.33,
+    steadyForInput: true,
+  },
   privacy: {
-    yawDeg: -112,
-    pitchDeg: 6,
+    yawDeg: -82,
+    pitchDeg: 5,
     fov: 66,
     transitionDuration: 0.85,
     foregroundAccent: "quiet",
@@ -107,8 +114,17 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
     fov: 64,
     transitionDuration: 0.85,
     foregroundAccent: "none",
+    scrimStrength: 0.32,
+    steadyForInput: true,
+  },
+  verifying: {
+    yawDeg: -14,
+    pitchDeg: 2,
+    fov: 65,
+    transitionDuration: 0.7,
+    foregroundAccent: "quiet",
     scrimStrength: 0.3,
-    steadyForInput: false,
+    steadyForInput: true,
   },
   success: {
     yawDeg: 0,

@@ -17,32 +17,85 @@ import { getGlimpseForStage } from "@/config/glimpses";
 import { GTC_CONFIG } from "@/config/gtc";
 import type { StagePhase } from "@/config/scenes";
 import {
+  clearOpaqueBookingRecovery,
+  readOpaqueBookingRecovery,
+  saveOpaqueBookingRecovery,
   useMotionOverride,
   useOsReducedMotion,
   useReservationDraft,
 } from "@/lib/client-stores";
-import { validateScene } from "@/lib/validation";
+import {
+  AGE_BRACKET_OPTIONS,
+  formatInrFromPaise,
+  validateScene,
+} from "@/lib/validation";
 import type {
-  ApiReservationResponse,
+  AgeBracket,
+  BookingCreateResponse,
+  BookingStatusResponse,
+  CreateOrderResponse,
+  OfferSnapshot,
   ReservationFormState,
   SceneId,
+  VerifyPaymentResponse,
 } from "@/types/reservation";
 
 const PROGRESS_SCENES: SceneId[] = [
   "name",
-  "adult-check",
+  "about-age",
+  "contact-city",
   "contact-email",
   "contact-phone",
-  "contact-city",
+  "billing-delivery",
   "privacy",
   "summary",
 ];
 
 type TransitionPhase = "idle" | "exiting" | "shifting";
 
-const EXIT_MS = 150;
-const SHIFT_MS = 740;
-const ENTRANCE_SHIFT_MS = 1150;
+const EXIT_MS = 160;
+const SHIFT_MS = 680;
+const ENTRANCE_SHIFT_MS = 1100;
+
+interface RazorpayCheckoutInstance {
+  on: (
+    event: "payment.failed",
+    cb: (response: { error?: { description?: string } }) => void
+  ) => void;
+  open: () => void;
+}
+
+interface RazorpayCheckoutConstructor {
+  new (options: Record<string, unknown>): RazorpayCheckoutInstance;
+}
+
+declare global {
+  interface Window {
+    Razorpay?: RazorpayCheckoutConstructor;
+  }
+}
+
+let razorpayScriptPromise: Promise<boolean> | null = null;
+
+function loadRazorpayCheckoutScript(): Promise<boolean> {
+  if (typeof window === "undefined") return Promise.resolve(false);
+  if (window.Razorpay) return Promise.resolve(true);
+  if (razorpayScriptPromise) return razorpayScriptPromise;
+
+  razorpayScriptPromise = new Promise((resolve) => {
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => resolve(Boolean(window.Razorpay));
+    script.onerror = () => {
+      razorpayScriptPromise = null;
+      resolve(false);
+    };
+    document.head.appendChild(script);
+  });
+
+  return razorpayScriptPromise;
+}
 
 export function ReservationJourney() {
   const osPrefersReduced = useOsReducedMotion();
@@ -53,8 +106,11 @@ export function ReservationJourney() {
   const [pendingStage, setPendingStage] = useState<StagePhase | null>(null);
   const [sweepTrigger, setSweepTrigger] = useState(0);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isProcessingCheckout, setIsProcessingCheckout] = useState(false);
+  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
   const [isInputFocused, setIsInputFocused] = useState(false);
+  const [offer, setOffer] = useState<OfferSnapshot | null>(null);
   const [pointer, setPointer] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [dragLook, setDragLook] = useState<{ yaw: number; pitch: number }>({
     yaw: 0,
@@ -80,6 +136,137 @@ export function ReservationJourney() {
     return () => clearTransitionTimers();
   }, [clearTransitionTimers]);
 
+  // Load server-owned commercial offer snapshot cleanly
+  const refreshOffer = useCallback(async () => {
+    try {
+      const res = await fetch("/api/offer", { cache: "no-store" });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { ok: boolean; offer?: OfferSnapshot };
+      if (data.ok && data.offer) {
+        setOffer(data.offer);
+        return data.offer;
+      }
+    } catch {
+      // Offer card shows retry state cleanly if unreachable.
+    }
+    return null;
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/offer", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok: boolean; offer?: OfferSnapshot } | null) => {
+        if (active && data?.ok && data.offer) {
+          setOffer(data.offer);
+        }
+      })
+      .catch(() => {
+        // Ignore transient offline error on initial mount.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Recover existing opaque booking session cleanly on reload (without browser PII storage)
+  const applyBookingStatus = useCallback(
+    (
+      bookingId: string,
+      bookingToken: string,
+      statusData: BookingStatusResponse,
+      moveSceneOnConfirm: boolean
+    ) => {
+      updateDraft((prev) => ({
+        scene:
+          moveSceneOnConfirm &&
+          (statusData.bookingStatus === "CONFIRMED" ||
+            statusData.bookingStatus === "REFUNDED")
+            ? "success"
+            : prev.scene,
+        form: {
+          ...prev.form,
+          firstName: statusData.firstName ?? prev.form.firstName,
+          city: statusData.city ?? prev.form.city,
+          email: statusData.email ?? prev.form.email,
+          phone: statusData.phone ?? prev.form.phone,
+          bookingId,
+          bookingToken,
+          bookingReference:
+            statusData.bookingReference ?? prev.form.bookingReference,
+          bookingStatus: statusData.bookingStatus ?? prev.form.bookingStatus,
+          amountDuePaise: statusData.amountDuePaise ?? prev.form.amountDuePaise,
+          amountPaidPaise:
+            statusData.amountPaidPaise ?? prev.form.amountPaidPaise,
+          paymentMode: statusData.paymentMode ?? prev.form.paymentMode,
+          razorpayPaymentId:
+            statusData.razorpayPaymentId ?? prev.form.razorpayPaymentId,
+          documentNumber:
+            statusData.documentNumber ?? prev.form.documentNumber,
+          documentReady: Boolean(statusData.documentReady),
+          notificationStatus:
+            statusData.notificationStatus ?? prev.form.notificationStatus,
+          confirmedAt: statusData.confirmedAt ?? prev.form.confirmedAt,
+          createdAt: statusData.createdAt ?? prev.form.createdAt,
+        },
+      }));
+
+      if (statusData.offerSnapshot) {
+        setOffer(statusData.offerSnapshot);
+      }
+    },
+    [updateDraft]
+  );
+
+  const syncBookingStatus = useCallback(
+    async (bookingId: string, bookingToken: string, moveSceneOnConfirm = true) => {
+      try {
+        const res = await fetch(
+          `/api/bookings/${encodeURIComponent(bookingId)}/status`,
+          {
+            headers: { "x-booking-token": bookingToken },
+            cache: "no-store",
+          }
+        );
+        if (!res.ok) return null;
+        const statusData = (await res.json()) as BookingStatusResponse;
+        if (!statusData.ok) return null;
+        applyBookingStatus(bookingId, bookingToken, statusData, moveSceneOnConfirm);
+        return statusData;
+      } catch {
+        return null;
+      }
+    },
+    [applyBookingStatus]
+  );
+
+  useEffect(() => {
+    const recovered = readOpaqueBookingRecovery();
+    if (!recovered) return;
+    let active = true;
+    fetch(`/api/bookings/${encodeURIComponent(recovered.bookingId)}/status`, {
+      headers: { "x-booking-token": recovered.bookingToken },
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((statusData: BookingStatusResponse | null) => {
+        if (active && statusData?.ok) {
+          applyBookingStatus(
+            recovered.bookingId,
+            recovered.bookingToken,
+            statusData,
+            true
+          );
+        }
+      })
+      .catch(() => {
+        // Ignore transient recovery network error.
+      });
+    return () => {
+      active = false;
+    };
+  }, [applyBookingStatus]);
+
   const handleToggleReducedMotion = useCallback(() => {
     setMotionOverride(!reducedMotion);
   }, [reducedMotion, setMotionOverride]);
@@ -104,22 +291,20 @@ export function ReservationJourney() {
     value: ReservationFormState[K]
   ) => {
     setErrorMessage(null);
+    setStatusMessage(null);
     updateDraft((prev) => ({
       ...prev,
       form: { ...prev.form, [key]: value },
     }));
   };
 
-  /**
-   * Immediate jump used for Back, Edit, Skip, and Reduced Motion transitions.
-   * Cancels any unfinished scripted transition cleanly.
-   */
   const jumpToScene = useCallback(
     (target: SceneId) => {
       clearTransitionTimers();
       setPendingStage(null);
       setTransitionPhase("idle");
       setErrorMessage(null);
+      setStatusMessage(null);
       updateDraft((prev) => ({
         ...prev,
         scene: target,
@@ -128,12 +313,6 @@ export function ReservationJourney() {
     [clearTransitionTimers, updateDraft]
   );
 
-  /**
-   * Coordinated sequential transition:
-   * 1) Fade outgoing question completely out (EXIT_MS)
-   * 2) Shift panorama & reveal fixed watch glimpse (SHIFT_MS)
-   * 3) Mount incoming question and settle (idle)
-   */
   const transitionForwardTo = useCallback(
     (target: SceneId, options?: { isBegin?: boolean; triggerSweep?: boolean }) => {
       if (reducedMotion) {
@@ -144,6 +323,7 @@ export function ReservationJourney() {
 
       clearTransitionTimers();
       setErrorMessage(null);
+      setStatusMessage(null);
       setTransitionPhase("exiting");
 
       const exitTimer = setTimeout(() => {
@@ -211,65 +391,265 @@ export function ReservationJourney() {
     }
   };
 
-  const handleAdultChoice = (value: "yes" | "no") => {
+  const handleAgeSelect = (bracket: AgeBracket) => {
     setErrorMessage(null);
     updateDraft((prev) => ({
       ...prev,
-      form: { ...prev.form, isAdult: value === "yes" },
+      form: { ...prev.form, ageBracket: bracket },
     }));
   };
 
-  const handleFinalSubmit = async () => {
-    if (isSubmitting || transitionPhase !== "idle") return;
-    setErrorMessage(null);
-    setIsSubmitting(true);
+  const verifyCheckoutResult = async (
+    bookingId: string,
+    bookingToken: string,
+    payload: {
+      razorpayOrderId: string;
+      razorpayPaymentId: string;
+      razorpaySignature: string;
+    }
+  ) => {
+    jumpToScene("verifying");
+    setStatusMessage("Verifying payment signature and gateway capture status...");
 
     try {
-      const response = await fetch("/api/reservations", {
+      const res = await fetch("/api/payments/verify", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-booking-token": bookingToken,
+        },
         body: JSON.stringify({
-          firstName: form.firstName,
-          isAdult: form.isAdult,
-          email: form.email,
-          phone: form.phone,
-          city: form.city,
-          privacyConsent: form.privacyConsent,
-          marketingConsent: form.marketingConsent,
+          bookingId,
+          bookingToken,
+          ...payload,
         }),
       });
 
-      const result = (await response.json()) as ApiReservationResponse;
-      if (!response.ok || !result.ok || !result.reservationId) {
-        setErrorMessage(
-          result.error ?? "Please verify your details before submitting."
+      const data = (await res.json()) as VerifyPaymentResponse;
+      if (data.status === "CONFIRMED") {
+        updateDraft((prev) => ({
+          ...prev,
+          form: {
+            ...prev.form,
+            bookingId,
+            bookingToken,
+            bookingReference: data.bookingReference ?? prev.form.bookingReference,
+            bookingStatus: "CONFIRMED",
+            amountPaidPaise: data.amountPaidPaise ?? prev.form.amountPaidPaise,
+            razorpayPaymentId: data.razorpayPaymentId ?? payload.razorpayPaymentId,
+            paymentMode: data.paymentMode ?? prev.form.paymentMode,
+            documentNumber: data.documentNumber ?? prev.form.documentNumber,
+            documentReady: Boolean(data.documentReady),
+            notificationStatus: data.notificationStatus ?? "",
+            confirmedAt: data.confirmedAt ?? new Date().toISOString(),
+          },
+        }));
+        transitionForwardTo("success");
+        return;
+      }
+
+      if (data.status === "CAPTURE_PENDING") {
+        updateDraft((prev) => ({
+          ...prev,
+          form: { ...prev.form, bookingStatus: "CAPTURE_PENDING" },
+        }));
+        setStatusMessage(
+          data.message ??
+            "Payment confirmation pending. Please do not pay again while capture completes."
         );
         return;
       }
 
       updateDraft((prev) => ({
-        scene: prev.scene,
-        form: {
-          ...prev.form,
-          reservationId: result.reservationId ?? "",
-          createdAt: result.createdAt ?? new Date().toISOString(),
-        },
+        ...prev,
+        form: { ...prev.form, bookingStatus: "PAYMENT_FAILED" },
       }));
-      transitionForwardTo("success");
-    } catch {
       setErrorMessage(
-        "Unable to reach the reservation server. Check your connection and try again."
+        data.error ?? "Payment verification did not succeed. Review details to retry safely."
+      );
+      jumpToScene("summary");
+    } catch {
+      setStatusMessage(
+        "Network interrupted while verifying payment. Your booking is saved — check status below before trying again."
+      );
+    }
+  };
+
+  const handlePayNow = async () => {
+    if (isProcessingCheckout || transitionPhase !== "idle") return;
+    const summaryCheck = validateScene("summary", form);
+    if (!summaryCheck.valid) {
+      setErrorMessage(
+        summaryCheck.message ?? "Please review and accept the stated terms."
+      );
+      return;
+    }
+
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setIsProcessingCheckout(true);
+
+    try {
+      const latestOffer = (await refreshOffer()) ?? offer;
+      let bookingId = form.bookingId;
+      let bookingToken = form.bookingToken;
+
+      // 1. Persist booking safely on server before creating Razorpay order
+      if (!bookingId || !bookingToken) {
+        const bookingRes = await fetch("/api/bookings", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            firstName: form.firstName,
+            ageBracket: form.ageBracket,
+            city: form.city,
+            email: form.email,
+            phone: form.phone,
+            addressLine1: form.addressLine1,
+            state: form.state,
+            postalCode: form.postalCode,
+            privacyConsent: form.privacyConsent,
+            marketingConsent: form.marketingConsent,
+            termsAccepted: form.termsAccepted,
+            termsVersion: latestOffer?.termsVersion,
+          }),
+        });
+
+        const bookingJson = (await bookingRes.json()) as BookingCreateResponse;
+        if (
+          !bookingRes.ok ||
+          !bookingJson.ok ||
+          !bookingJson.bookingId ||
+          !bookingJson.bookingToken
+        ) {
+          setErrorMessage(
+            bookingJson.error ?? "Unable to save your booking details."
+          );
+          return;
+        }
+
+        bookingId = bookingJson.bookingId;
+        bookingToken = bookingJson.bookingToken;
+        saveOpaqueBookingRecovery({ bookingId, bookingToken });
+
+        updateDraft((prev) => ({
+          ...prev,
+          form: {
+            ...prev.form,
+            bookingId,
+            bookingToken,
+            bookingReference: bookingJson.bookingReference ?? "",
+            bookingStatus: bookingJson.bookingStatus ?? "DRAFT_SAVED",
+            amountDuePaise:
+              bookingJson.offerSnapshot?.amountDueNowPaise ?? prev.form.amountDuePaise,
+            paymentMode:
+              bookingJson.offerSnapshot?.paymentMode ?? prev.form.paymentMode,
+            createdAt: bookingJson.createdAt ?? new Date().toISOString(),
+          },
+        }));
+      }
+
+      // 2. Create or safely reuse server-priced Razorpay Order
+      const orderRes = await fetch("/api/payments/create-order", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-booking-token": bookingToken,
+        },
+        body: JSON.stringify({ bookingId, bookingToken }),
+      });
+
+      const orderJson = (await orderRes.json()) as CreateOrderResponse;
+      if (!orderRes.ok || !orderJson.ok || !orderJson.orderId || !orderJson.keyId) {
+        if (orderJson.code === "ALREADY_CONFIRMED") {
+          await syncBookingStatus(bookingId, bookingToken, true);
+          return;
+        }
+        setErrorMessage(
+          orderJson.error ?? "Could not start Razorpay checkout right now."
+        );
+        return;
+      }
+
+      // 3. Lazily load Razorpay Standard Checkout
+      const scriptLoaded = await loadRazorpayCheckoutScript();
+      if (!scriptLoaded || !window.Razorpay) {
+        setErrorMessage(
+          "Razorpay Checkout script failed to load. Check your connection and try again."
+        );
+        return;
+      }
+
+      setCheckoutModalOpen(true);
+      const rzp = new window.Razorpay({
+        key: orderJson.keyId,
+        amount: orderJson.amountPaise,
+        currency: orderJson.currency ?? "INR",
+        name: "GTC — Gujarat Time Watch Company",
+        description:
+          orderJson.paymentMode === "test"
+            ? `TEST MODE Pre-Booking (${orderJson.bookingReference})`
+            : `Pre-Booking (${orderJson.bookingReference})`,
+        order_id: orderJson.orderId,
+        prefill: orderJson.prefill,
+        notes: {
+          booking_reference: orderJson.bookingReference,
+        },
+        theme: { color: "#c7a67b" },
+        modal: {
+          ondismiss: () => {
+            setCheckoutModalOpen(false);
+            setIsProcessingCheckout(false);
+            setStatusMessage(
+              "Checkout closed before completion. Your details remain saved below so you can retry safely."
+            );
+            void syncBookingStatus(bookingId, bookingToken, true);
+          },
+        },
+        handler: (response: {
+          razorpay_payment_id: string;
+          razorpay_order_id: string;
+          razorpay_signature: string;
+        }) => {
+          setCheckoutModalOpen(false);
+          setIsProcessingCheckout(false);
+          void verifyCheckoutResult(bookingId, bookingToken, {
+            razorpayOrderId: response.razorpay_order_id,
+            razorpayPaymentId: response.razorpay_payment_id,
+            razorpaySignature: response.razorpay_signature,
+          });
+        },
+      });
+
+      rzp.on("payment.failed", (resp) => {
+        setCheckoutModalOpen(false);
+        setIsProcessingCheckout(false);
+        setErrorMessage(
+          resp.error?.description ??
+            "Payment was declined or could not complete. Your details are saved for safe retry."
+        );
+        void syncBookingStatus(bookingId, bookingToken, false);
+      });
+
+      rzp.open();
+      return;
+    } catch {
+      setCheckoutModalOpen(false);
+      setErrorMessage(
+        "Unable to connect to the booking server right now. Please try again."
       );
     } finally {
-      setIsSubmitting(false);
+      setIsProcessingCheckout(false);
     }
   };
 
   const handleReset = () => {
     clearTransitionTimers();
+    clearOpaqueBookingRecovery();
     setPendingStage(null);
     setTransitionPhase("idle");
     setErrorMessage(null);
+    setStatusMessage(null);
     clearDraft();
   };
 
@@ -277,6 +657,10 @@ export function ReservationJourney() {
   const activeGlimpse =
     activeStagePhase === "entering" ? null : getGlimpseForStage(activeStagePhase);
   const showQuestionContent = transitionPhase === "idle";
+  const amountDueDisplay =
+    offer?.amountDueNowPaise !== null && offer?.amountDueNowPaise !== undefined
+      ? formatInrFromPaise(offer.amountDueNowPaise)
+      : null;
 
   return (
     <MotionConfig reducedMotion={reducedMotion ? "always" : "user"}>
@@ -286,7 +670,7 @@ export function ReservationJourney() {
         showProgress={showProgress}
         reducedMotion={reducedMotion}
         isOsMotionDefault={isOsMotionDefault}
-        isInputFocused={isInputFocused}
+        isInputFocused={isInputFocused || checkoutModalOpen}
         onInputFocusChange={setIsInputFocused}
         onToggleReducedMotion={handleToggleReducedMotion}
         onPointerChange={handlePointerChange}
@@ -298,7 +682,7 @@ export function ReservationJourney() {
             pointerY={pointer.y}
             dragYawOffset={dragLook.yaw}
             dragPitchOffset={dragLook.pitch}
-            isInputFocused={isInputFocused}
+            isInputFocused={isInputFocused || checkoutModalOpen}
             reducedMotion={reducedMotion}
             sweepTrigger={sweepTrigger}
           />
@@ -338,18 +722,42 @@ export function ReservationJourney() {
           >
             <AnimatedHeadline
               id="scene-opening-title"
-              eyebrow="Gujarat Time Watch Company"
-              headline="Gujarat. A new chapter in time."
-              subheadline="A stepped sandstone world on the edge of the Rann, with an unrevealed timepiece taking shape."
+              eyebrow="GTC · Gujarat Time Watch Company"
+              headline="A new chapter in time."
+              subheadline="Enter an interactive Gujarat landscape, uncover approved glimpses of our unrevealed timepiece, and review pre-booking terms before checkout."
               reducedMotion={reducedMotion}
             />
 
-            <div className="pt-2">
-              <ContinueButton
-                label="Begin your reservation"
-                onClick={handleBegin}
-                reducedMotion={reducedMotion}
-              />
+            {offer ? (
+              <div className="inline-flex flex-wrap items-center gap-2 rounded-lg border border-[rgba(199,166,123,0.28)] bg-[rgba(17,21,35,0.68)] px-3.5 py-2 text-xs text-[#e2ded6] backdrop-blur-sm">
+                <span className="font-mono text-[#c7a67b]">
+                  {offer.paymentMode === "test" ? "TEST MODE PREVIEW" : "PRE-BOOKING"}
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  {amountDueDisplay
+                    ? offer.isTestSampleAmount
+                      ? `Sample booking deposit ${amountDueDisplay} (pending founder commercial approval)`
+                      : `Due at booking ${amountDueDisplay}`
+                    : "Offer details pending founder approval"}
+                </span>
+              </div>
+            ) : null}
+
+            <div className="relative inline-block pt-2">
+              {!reducedMotion ? (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-1 rounded-xl bg-gradient-to-r from-transparent via-[rgba(199,166,123,0.26)] to-transparent opacity-70 blur-sm"
+                />
+              ) : null}
+              <div className="relative">
+                <ContinueButton
+                  label="Begin your reservation"
+                  onClick={handleBegin}
+                  reducedMotion={reducedMotion}
+                />
+              </div>
             </div>
           </QuestionScene>
         ) : null}
@@ -362,7 +770,7 @@ export function ReservationJourney() {
           >
             <AnimatedHeadline
               id="scene-name-title"
-              headline="What should we call you?"
+              headline="Every story begins with a name. What should we call you?"
               reducedMotion={reducedMotion}
             />
 
@@ -389,52 +797,35 @@ export function ReservationJourney() {
           </QuestionScene>
         ) : null}
 
-        {showQuestionContent && scene === "adult-check" ? (
+        {showQuestionContent && scene === "about-age" ? (
           <QuestionScene
-            sceneKey="adult-check"
-            labelledBy="scene-adult-title"
+            sceneKey="about-age"
+            labelledBy="scene-age-title"
             reducedMotion={reducedMotion}
           >
             <AnimatedHeadline
-              id="scene-adult-title"
+              id="scene-age-title"
               personalizedName={`Welcome, ${displayName}. Your first glimpse awaits.`}
-              headline="Are you 18 years or older?"
-              subheadline="This pre-booking is open to adults aged 18 and above."
+              headline="Which age group best fits you?"
+              subheadline="Collected for release eligibility. Your answer never changes the watch design."
               reducedMotion={reducedMotion}
             />
 
             <ChoiceCards
-              legend="Age confirmation"
-              columns={2}
-              options={[
-                {
-                  id: "yes",
-                  label: "Yes, I am 18+",
-                  subtitle: "Continue to contact details",
-                },
-                {
-                  id: "no",
-                  label: "No",
-                  subtitle: "I am under 18 years of age",
-                },
-              ]}
-              selectedId={
-                form.isAdult === true
-                  ? "yes"
-                  : form.isAdult === false
-                    ? "no"
-                    : null
-              }
-              onSelect={handleAdultChoice}
+              legend="Age bracket"
+              columns={3}
+              options={[...AGE_BRACKET_OPTIONS]}
+              selectedId={form.ageBracket || null}
+              onSelect={(id) => handleAgeSelect(id as AgeBracket)}
               reducedMotion={reducedMotion}
             />
 
             <div aria-live="polite">
-              {form.isAdult === false ? (
+              {form.ageBracket === "under-18" ? (
                 <div className="rounded-xl border border-[rgba(244,241,234,0.16)] bg-[rgba(17,21,35,0.78)] p-4 text-sm leading-relaxed text-[#c2beb6] backdrop-blur-md">
-                  Thank you for your interest in GTC, {displayName}. This pre-booking flow is
-                  currently intended for adults aged 18 and above, so no contact details will be
-                  collected. You may go back or update your answer if needed.
+                  Thank you for visiting GTC, {displayName}. Online pre-booking checkout is
+                  restricted to adults (18+) until an approved guardian-consent workflow is in
+                  place, so no contact or payment details are collected.
                 </div>
               ) : errorMessage ? (
                 <p className="text-xs font-medium text-[#e5857b]">{errorMessage}</p>
@@ -443,91 +834,13 @@ export function ReservationJourney() {
 
             <div className="flex items-center justify-between gap-4 pt-2">
               <BackButton onClick={goBack} reducedMotion={reducedMotion} />
-              {form.isAdult !== false ? (
+              {form.ageBracket !== "under-18" ? (
                 <ContinueButton
                   label="Continue"
                   onClick={goNext}
                   reducedMotion={reducedMotion}
                 />
               ) : null}
-            </div>
-          </QuestionScene>
-        ) : null}
-
-        {showQuestionContent && scene === "contact-email" ? (
-          <QuestionScene
-            sceneKey="contact-email"
-            labelledBy="scene-email-title"
-            reducedMotion={reducedMotion}
-          >
-            <AnimatedHeadline
-              id="scene-email-title"
-              eyebrow="Contact · Step 1 of 3"
-              headline={`Where should we send your first look, ${displayName}?`}
-              reducedMotion={reducedMotion}
-            />
-
-            <CinematicInput
-              label="Email address"
-              type="email"
-              inputMode="email"
-              autoComplete="email"
-              value={form.email}
-              onChange={(val) => updateField("email", val)}
-              placeholder="name@example.com"
-              hint="Used exclusively for your reservation reference and pre-order updates."
-              error={errorMessage}
-              maxLength={120}
-              required
-              onSubmit={goNext}
-            />
-
-            <div className="flex items-center justify-between gap-4 pt-2">
-              <BackButton onClick={goBack} reducedMotion={reducedMotion} />
-              <ContinueButton
-                label="Continue"
-                onClick={goNext}
-                reducedMotion={reducedMotion}
-              />
-            </div>
-          </QuestionScene>
-        ) : null}
-
-        {showQuestionContent && scene === "contact-phone" ? (
-          <QuestionScene
-            sceneKey="contact-phone"
-            labelledBy="scene-phone-title"
-            reducedMotion={reducedMotion}
-          >
-            <AnimatedHeadline
-              id="scene-phone-title"
-              eyebrow="Contact · Step 2 of 3"
-              headline="What number can we reach you on?"
-              reducedMotion={reducedMotion}
-            />
-
-            <CinematicInput
-              label="Phone number"
-              type="tel"
-              inputMode="tel"
-              autoComplete="tel"
-              value={form.phone}
-              onChange={(val) => updateField("phone", val)}
-              placeholder="+91 98765 43210"
-              hint="Used only for pre-booking confirmation and release coordination."
-              error={errorMessage}
-              maxLength={24}
-              required
-              onSubmit={goNext}
-            />
-
-            <div className="flex items-center justify-between gap-4 pt-2">
-              <BackButton onClick={goBack} reducedMotion={reducedMotion} />
-              <ContinueButton
-                label="Continue"
-                onClick={goNext}
-                reducedMotion={reducedMotion}
-              />
             </div>
           </QuestionScene>
         ) : null}
@@ -540,7 +853,7 @@ export function ReservationJourney() {
           >
             <AnimatedHeadline
               id="scene-city-title"
-              eyebrow="Contact · Step 3 of 3"
+              eyebrow="Where you are"
               headline="Where will your next chapter begin?"
               reducedMotion={reducedMotion}
             />
@@ -568,6 +881,150 @@ export function ReservationJourney() {
           </QuestionScene>
         ) : null}
 
+        {showQuestionContent && scene === "contact-email" ? (
+          <QuestionScene
+            sceneKey="contact-email"
+            labelledBy="scene-email-title"
+            reducedMotion={reducedMotion}
+          >
+            <AnimatedHeadline
+              id="scene-email-title"
+              eyebrow="Stay connected"
+              headline={`Where should we send your booking receipt, ${displayName}?`}
+              reducedMotion={reducedMotion}
+            />
+
+            <CinematicInput
+              label="Email address"
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              value={form.email}
+              onChange={(val) => updateField("email", val)}
+              placeholder="name@example.com"
+              hint="Used for your booking confirmation, payment receipt, and release updates."
+              error={errorMessage}
+              maxLength={120}
+              required
+              onSubmit={goNext}
+            />
+
+            <div className="flex items-center justify-between gap-4 pt-2">
+              <BackButton onClick={goBack} reducedMotion={reducedMotion} />
+              <ContinueButton
+                label="Continue"
+                onClick={goNext}
+                reducedMotion={reducedMotion}
+              />
+            </div>
+          </QuestionScene>
+        ) : null}
+
+        {showQuestionContent && scene === "contact-phone" ? (
+          <QuestionScene
+            sceneKey="contact-phone"
+            labelledBy="scene-phone-title"
+            reducedMotion={reducedMotion}
+          >
+            <AnimatedHeadline
+              id="scene-phone-title"
+              eyebrow="Stay connected"
+              headline="What mobile number can we reach you on?"
+              reducedMotion={reducedMotion}
+            />
+
+            <CinematicInput
+              label="Phone number"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              value={form.phone}
+              onChange={(val) => updateField("phone", val)}
+              placeholder="+91 98765 43210"
+              hint="Used for Razorpay prefill and order dispatch coordination."
+              error={errorMessage}
+              maxLength={24}
+              required
+              onSubmit={goNext}
+            />
+
+            <div className="flex items-center justify-between gap-4 pt-2">
+              <BackButton onClick={goBack} reducedMotion={reducedMotion} />
+              <ContinueButton
+                label="Continue"
+                onClick={goNext}
+                reducedMotion={reducedMotion}
+              />
+            </div>
+          </QuestionScene>
+        ) : null}
+
+        {showQuestionContent && scene === "billing-delivery" ? (
+          <QuestionScene
+            sceneKey="billing-delivery"
+            labelledBy="scene-address-title"
+            reducedMotion={reducedMotion}
+          >
+            <AnimatedHeadline
+              id="scene-address-title"
+              eyebrow="Billing & delivery"
+              headline="Where should your billing documentation be addressed?"
+              reducedMotion={reducedMotion}
+            />
+
+            <div className="space-y-4">
+              <CinematicInput
+                label="Street or apartment address"
+                autoComplete="street-address"
+                value={form.addressLine1}
+                onChange={(val) => updateField("addressLine1", val)}
+                placeholder="House/Flat no., building, street"
+                maxLength={160}
+                required
+              />
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <CinematicInput
+                  label="State"
+                  autoComplete="address-level1"
+                  value={form.state}
+                  onChange={(val) => updateField("state", val)}
+                  placeholder="e.g. Gujarat"
+                  maxLength={80}
+                  required
+                />
+
+                <CinematicInput
+                  label="PIN code"
+                  autoComplete="postal-code"
+                  inputMode="numeric"
+                  value={form.postalCode}
+                  onChange={(val) => updateField("postalCode", val)}
+                  placeholder="e.g. 395007"
+                  maxLength={10}
+                  required
+                  onSubmit={goNext}
+                />
+              </div>
+
+              <div aria-live="polite" className="min-h-5">
+                {errorMessage ? (
+                  <p className="text-xs font-medium text-[#e5857b]">{errorMessage}</p>
+                ) : null}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-4 pt-2">
+              <BackButton onClick={goBack} reducedMotion={reducedMotion} />
+              <ContinueButton
+                label="Continue"
+                onClick={goNext}
+                reducedMotion={reducedMotion}
+              />
+            </div>
+          </QuestionScene>
+        ) : null}
+
         {showQuestionContent && scene === "privacy" ? (
           <QuestionScene
             sceneKey="privacy"
@@ -578,11 +1035,11 @@ export function ReservationJourney() {
               id="scene-privacy-title"
               eyebrow="Privacy & consent"
               headline="Review how GTC handles your details."
-              subheadline="We collect your name, 18+ confirmation, email, phone number, and city solely to record your GTC pre-booking and contact you with future release updates."
+              subheadline="We record your details solely to process your pre-booking, verify payment with Razorpay, and issue your billing receipt."
               reducedMotion={reducedMotion}
             />
 
-            <div className="space-y-4 rounded-xl border border-[rgba(244,241,234,0.16)] bg-[rgba(17,21,35,0.76)] p-4 backdrop-blur-md sm:p-5">
+            <div className="space-y-4 rounded-xl border border-[rgba(244,241,234,0.16)] bg-[rgba(17,21,35,0.78)] p-4 backdrop-blur-md sm:p-5">
               <label className="flex cursor-pointer items-start gap-3">
                 <input
                   type="checkbox"
@@ -628,7 +1085,7 @@ export function ReservationJourney() {
             <div className="flex items-center justify-between gap-4 pt-2">
               <BackButton onClick={goBack} reducedMotion={reducedMotion} />
               <ContinueButton
-                label="Review summary"
+                label="Review pre-booking"
                 onClick={goNext}
                 reducedMotion={reducedMotion}
               />
@@ -644,63 +1101,201 @@ export function ReservationJourney() {
           >
             <AnimatedHeadline
               id="scene-summary-title"
-              eyebrow="Review"
+              eyebrow={
+                offer?.paymentMode === "test"
+                  ? "Order review · TEST MODE"
+                  : "Order review"
+              }
               headline={`Ready when you are, ${displayName}.`}
-              subheadline="Review your details below before submitting your pre-booking."
+              subheadline="Review your details, amount due, and stated terms before Razorpay checkout."
               reducedMotion={reducedMotion}
             />
 
-            <dl className="grid grid-cols-1 gap-3 rounded-xl border border-[rgba(244,241,234,0.16)] bg-[rgba(17,21,35,0.78)] p-5 backdrop-blur-md sm:grid-cols-2">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <dt className="text-xs text-[#8b8d9c]">Name</dt>
-                  <dd className="mt-1 text-base font-medium text-[#f4f1ea]">{displayName}</dd>
+            <div className="space-y-3">
+              <dl className="grid grid-cols-1 gap-2.5 rounded-xl border border-[rgba(244,241,234,0.16)] bg-[rgba(17,21,35,0.82)] p-3.5 text-sm backdrop-blur-md sm:grid-cols-2 sm:p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <dt className="text-xs text-[#8b8d9c]">Name &amp; age group</dt>
+                    <dd className="mt-0.5 font-medium text-[#f4f1ea]">
+                      {displayName} ({form.ageBracket})
+                    </dd>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => jumpToScene("name")}
+                    className="text-xs text-[#c7a67b] underline underline-offset-4 hover:text-[#f4f1ea]"
+                  >
+                    Edit
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => jumpToScene("name")}
-                  className="text-xs text-[#c7a67b] underline underline-offset-4 hover:text-[#f4f1ea]"
-                >
-                  Edit
-                </button>
-              </div>
-              <div>
-                <dt className="text-xs text-[#8b8d9c]">Age confirmation</dt>
-                <dd className="mt-1 text-base font-medium text-[#f4f1ea]">18+ confirmed</dd>
-              </div>
-              <div className="flex items-start justify-between gap-2 sm:col-span-2 border-t border-[rgba(244,241,234,0.08)] pt-3">
-                <div>
-                  <dt className="text-xs text-[#8b8d9c]">Contact</dt>
-                  <dd className="mt-1 text-sm text-[#e2ded6]">
-                    {form.email} · {form.phone} · {form.city}
-                  </dd>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => jumpToScene("contact-email")}
-                  className="shrink-0 text-xs text-[#c7a67b] underline underline-offset-4 hover:text-[#f4f1ea]"
-                >
-                  Edit
-                </button>
-              </div>
-            </dl>
 
-            <div aria-live="polite" className="min-h-5">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <dt className="text-xs text-[#8b8d9c]">Contact</dt>
+                    <dd className="mt-0.5 truncate text-xs text-[#e2ded6]">
+                      {form.email} · {form.phone}
+                    </dd>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => jumpToScene("contact-email")}
+                    className="shrink-0 text-xs text-[#c7a67b] underline underline-offset-4 hover:text-[#f4f1ea]"
+                  >
+                    Edit
+                  </button>
+                </div>
+
+                <div className="flex items-start justify-between gap-2 border-t border-[rgba(244,241,234,0.08)] pt-2.5 sm:col-span-2">
+                  <div>
+                    <dt className="text-xs text-[#8b8d9c]">Billing / delivery address</dt>
+                    <dd className="mt-0.5 text-xs text-[#e2ded6]">
+                      {form.addressLine1}, {form.city}, {form.state} — {form.postalCode}
+                    </dd>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => jumpToScene("billing-delivery")}
+                    className="shrink-0 text-xs text-[#c7a67b] underline underline-offset-4 hover:text-[#f4f1ea]"
+                  >
+                    Edit
+                  </button>
+                </div>
+              </dl>
+
+              {offer ? (
+                <div className="rounded-xl border border-[rgba(199,166,123,0.34)] bg-[rgba(17,21,35,0.85)] p-3.5 text-xs backdrop-blur-md sm:p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-mono text-[#c7a67b]">
+                      COMMERCIAL SUMMARY &amp; TERMS
+                    </span>
+                    <span className="rounded border border-[rgba(199,166,123,0.45)] bg-[rgba(199,166,123,0.12)] px-2 py-0.5 font-mono text-[11px] text-[#e8cfab]">
+                      {offer.paymentMode === "test"
+                        ? "RAZORPAY TEST MODE"
+                        : "LIVE CHECKOUT"}
+                    </span>
+                  </div>
+
+                  <dl className="mt-2.5 grid grid-cols-1 gap-2 text-[#e2ded6] sm:grid-cols-2">
+                    <div>
+                      <dt className="text-[#8b8d9c]">Item</dt>
+                      <dd className="mt-0.5">{offer.productDescription}</dd>
+                    </div>
+                    <div>
+                      <dt className="text-[#8b8d9c]">
+                        {offer.isTestSampleAmount
+                          ? "Due now (Test sample deposit)"
+                          : "Amount due now"}
+                      </dt>
+                      <dd className="mt-0.5 text-base font-medium text-[#f4f1ea]">
+                        {amountDueDisplay ?? "Pending"} (Qty {offer.quantity})
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[#8b8d9c]">Full price &amp; balance</dt>
+                      <dd className="mt-0.5 text-[#c2beb6]">
+                        {offer.fullPricePaise
+                          ? formatInrFromPaise(offer.fullPricePaise)
+                          : "Pending founder approval"}{" "}
+                        · Advance sample in Test Mode
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="text-[#8b8d9c]">Merchant &amp; refund terms</dt>
+                      <dd className="mt-0.5 text-[#c2beb6]">
+                        {offer.legalMerchantName === "PENDING_FOUNDER_APPROVAL"
+                          ? "Pending merchant approval (no live charges)"
+                          : `${offer.legalMerchantName} · ${offer.refundCancellationPolicy}`}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {!offer.razorpayConfigured ? (
+                    <p className="mt-2.5 rounded-lg border border-[rgba(229,133,123,0.35)] bg-[rgba(229,133,123,0.1)] p-2 text-[#f2aba3]">
+                      Razorpay Test keys (`RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET`) are not
+                      configured yet. Your booking saves locally without charging.
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-[rgba(244,241,234,0.14)] bg-[rgba(17,21,35,0.72)] p-3">
+                <input
+                  type="checkbox"
+                  checked={form.termsAccepted}
+                  onChange={(e) => updateField("termsAccepted", e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 rounded border-[rgba(244,241,234,0.25)] bg-[#0b0e18] accent-[#c7a67b]"
+                />
+                <span className="text-xs leading-relaxed text-[#e2ded6]">
+                  I accept the stated booking amount and merchant terms, and understand the
+                  complete watch design stays unrevealed until launch.
+                </span>
+              </label>
+            </div>
+
+            <div aria-live="polite" className="min-h-4 space-y-1">
+              {statusMessage ? (
+                <p className="text-xs font-medium text-[#c7a67b]">{statusMessage}</p>
+              ) : null}
               {errorMessage ? (
                 <p className="text-xs font-medium text-[#e5857b]">{errorMessage}</p>
               ) : null}
             </div>
 
-            <div className="flex items-center justify-between gap-4 pt-2">
+            <div className="flex items-center justify-between gap-4">
               <BackButton
                 onClick={goBack}
-                disabled={isSubmitting}
+                disabled={isProcessingCheckout}
                 reducedMotion={reducedMotion}
               />
               <ContinueButton
-                label="Reserve My Watch"
-                onClick={handleFinalSubmit}
-                loading={isSubmitting}
+                label={
+                  amountDueDisplay
+                    ? offer?.paymentMode === "test"
+                      ? `Pay ${amountDueDisplay} (Test Mode)`
+                      : `Pay ${amountDueDisplay}`
+                    : "Pay Now"
+                }
+                onClick={handlePayNow}
+                loading={isProcessingCheckout}
+                reducedMotion={reducedMotion}
+              />
+            </div>
+          </QuestionScene>
+        ) : null}
+
+        {showQuestionContent && scene === "verifying" ? (
+          <QuestionScene
+            sceneKey="verifying"
+            labelledBy="scene-verifying-title"
+            reducedMotion={reducedMotion}
+          >
+            <AnimatedHeadline
+              id="scene-verifying-title"
+              eyebrow="Payment verification"
+              headline={
+                form.bookingStatus === "CAPTURE_PENDING"
+                  ? "Payment confirmation pending."
+                  : "We’re confirming your payment."
+              }
+              subheadline={
+                statusMessage ??
+                "Please wait while our server verifies signature authenticity and captured status with Razorpay. Do not pay again until status is resolved."
+              }
+              reducedMotion={reducedMotion}
+            />
+
+            <div className="flex flex-wrap items-center gap-4 pt-2">
+              {form.bookingId && form.bookingToken ? (
+                <ContinueButton
+                  label="Check Payment Status"
+                  onClick={() =>
+                    void syncBookingStatus(form.bookingId, form.bookingToken, true)
+                  }
+                  reducedMotion={reducedMotion}
+                />
+              ) : null}
+              <BackButton
+                onClick={() => jumpToScene("summary")}
                 reducedMotion={reducedMotion}
               />
             </div>
@@ -708,10 +1303,7 @@ export function ReservationJourney() {
         ) : null}
 
         {showQuestionContent && scene === "success" ? (
-          <QuestionScene
-            sceneKey="success"
-            reducedMotion={reducedMotion}
-          >
+          <QuestionScene sceneKey="success" reducedMotion={reducedMotion}>
             <SubmissionSuccess
               reservation={form}
               reducedMotion={reducedMotion}

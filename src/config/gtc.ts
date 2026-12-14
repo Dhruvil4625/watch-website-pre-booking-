@@ -2,6 +2,7 @@ import type { ReservationFormState, SceneId } from "@/types/reservation";
 
 /**
  * Core configuration for GTC (Gujarat Time Watch Company) pre-booking.
+ * Commercial pricing and merchant approvals live server-side in `src/server/pricingService.ts`.
  * Product glimpse images live separately in `src/config/glimpses.ts`.
  */
 export const GTC_CONFIG = {
@@ -17,23 +18,40 @@ export const GTC_CONFIG = {
   sceneOrder: [
     "opening",
     "name",
-    "adult-check",
+    "about-age",
+    "contact-city",
     "contact-email",
     "contact-phone",
-    "contact-city",
+    "billing-delivery",
     "privacy",
     "summary",
+    "verifying",
     "success",
   ] satisfies SceneId[],
   initialFormState: {
     firstName: "",
-    isAdult: null,
+    ageBracket: "",
+    city: "",
     email: "",
     phone: "",
-    city: "",
+    addressLine1: "",
+    state: "",
+    postalCode: "",
     privacyConsent: false,
     marketingConsent: false,
-    reservationId: "",
+    termsAccepted: false,
+    bookingId: "",
+    bookingReference: "",
+    bookingToken: "",
+    bookingStatus: "",
+    amountDuePaise: null,
+    amountPaidPaise: null,
+    paymentMode: "test",
+    razorpayPaymentId: "",
+    documentNumber: "",
+    documentReady: false,
+    notificationStatus: "",
+    confirmedAt: "",
     createdAt: "",
   } satisfies ReservationFormState,
 } as const;

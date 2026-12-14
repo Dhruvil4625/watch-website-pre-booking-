@@ -7,7 +7,7 @@ interface CinematicInputProps {
   value: string;
   onChange: (value: string) => void;
   type?: "text" | "email" | "tel";
-  inputMode?: "text" | "email" | "tel";
+  inputMode?: "text" | "email" | "tel" | "numeric";
   autoComplete?: string;
   placeholder?: string;
   hint?: string;

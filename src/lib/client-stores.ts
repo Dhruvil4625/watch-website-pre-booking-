@@ -5,7 +5,7 @@ import { GTC_CONFIG } from "@/config/gtc";
 import type { ReservationFormState, SceneId } from "@/types/reservation";
 
 const MOTION_PREF_KEY = "gtc-motion-preference";
-const DRAFT_STORAGE_KEY = "gtc-preorder-draft-v2";
+const RECOVERY_SESSION_KEY = "gtc-booking-recovery-v1";
 
 // --- Fine pointer detection (hover + fine mouse) ---
 
@@ -78,7 +78,7 @@ export function useWebGLAvailable(): boolean {
   );
 }
 
-// --- Reduced motion preference (localStorage-backed) ---
+// --- Reduced motion preference (localStorage-backed user choice) ---
 
 const motionListeners = new Set<() => void>();
 
@@ -129,11 +129,16 @@ export function useMotionOverride(): [boolean | null, (reduced: boolean) => void
   return [value, setOverride];
 }
 
-// --- Session draft store (persists scene + form across page refresh) ---
+// --- In-memory draft store + opaque non-PII booking session recovery ---
 
 export interface ReservationDraft {
   scene: SceneId;
   form: ReservationFormState;
+}
+
+export interface OpaqueBookingSession {
+  bookingId: string;
+  bookingToken: string;
 }
 
 const DEFAULT_DRAFT: ReservationDraft = {
@@ -141,40 +146,11 @@ const DEFAULT_DRAFT: ReservationDraft = {
   form: GTC_CONFIG.initialFormState,
 };
 
-let draftMemoryCache: ReservationDraft | null = null;
+let draftMemoryCache: ReservationDraft = DEFAULT_DRAFT;
 const draftListeners = new Set<() => void>();
 
-function readDraftFromSession(): ReservationDraft {
-  if (draftMemoryCache) return draftMemoryCache;
-  if (typeof window === "undefined") return DEFAULT_DRAFT;
-
-  try {
-    const raw = window.sessionStorage.getItem(DRAFT_STORAGE_KEY);
-    if (!raw) {
-      draftMemoryCache = DEFAULT_DRAFT;
-      return draftMemoryCache;
-    }
-    const parsed = JSON.parse(raw) as {
-      scene?: SceneId;
-      form?: Partial<ReservationFormState>;
-    };
-    const validScene =
-      parsed.scene && GTC_CONFIG.sceneOrder.includes(parsed.scene)
-        ? parsed.scene
-        : "opening";
-
-    draftMemoryCache = {
-      scene: validScene,
-      form: {
-        ...GTC_CONFIG.initialFormState,
-        ...(parsed.form ?? {}),
-      },
-    };
-    return draftMemoryCache;
-  } catch {
-    draftMemoryCache = DEFAULT_DRAFT;
-    return draftMemoryCache;
-  }
+function readDraftSnapshot(): ReservationDraft {
+  return draftMemoryCache;
 }
 
 function subscribeDraft(callback: () => void): () => void {
@@ -184,35 +160,69 @@ function subscribeDraft(callback: () => void): () => void {
   };
 }
 
+export function saveOpaqueBookingRecovery(session: OpaqueBookingSession): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.setItem(
+      RECOVERY_SESSION_KEY,
+      JSON.stringify({
+        bookingId: session.bookingId,
+        bookingToken: session.bookingToken,
+      })
+    );
+  } catch {
+    // Ignore sessionStorage errors cleanly.
+  }
+}
+
+export function readOpaqueBookingRecovery(): OpaqueBookingSession | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.sessionStorage.getItem(RECOVERY_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<OpaqueBookingSession>;
+    if (parsed.bookingId && parsed.bookingToken) {
+      return {
+        bookingId: parsed.bookingId,
+        bookingToken: parsed.bookingToken,
+      };
+    }
+  } catch {
+    // Ignore storage corruption cleanly.
+  }
+  return null;
+}
+
+export function clearOpaqueBookingRecovery(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.sessionStorage.removeItem(RECOVERY_SESSION_KEY);
+  } catch {
+    // Ignore storage errors cleanly.
+  }
+}
+
 export function useReservationDraft() {
   const draft = useSyncExternalStore(
     subscribeDraft,
-    readDraftFromSession,
+    readDraftSnapshot,
     () => DEFAULT_DRAFT
   );
 
   const updateDraft = useCallback(
     (updater: (prev: ReservationDraft) => ReservationDraft) => {
-      const current = readDraftFromSession();
-      const next = updater(current);
-      draftMemoryCache = next;
-      try {
-        window.sessionStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage errors.
-      }
+      draftMemoryCache = updater(draftMemoryCache);
       draftListeners.forEach((listener) => listener());
     },
     []
   );
 
   const clearDraft = useCallback(() => {
-    draftMemoryCache = DEFAULT_DRAFT;
-    try {
-      window.sessionStorage.removeItem(DRAFT_STORAGE_KEY);
-    } catch {
-      // Ignore storage errors.
-    }
+    draftMemoryCache = {
+      scene: "opening",
+      form: GTC_CONFIG.initialFormState,
+    };
+    clearOpaqueBookingRecovery();
     draftListeners.forEach((listener) => listener());
   }, []);
 

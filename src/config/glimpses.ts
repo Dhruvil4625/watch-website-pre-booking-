@@ -15,12 +15,8 @@ export interface WatchGlimpseEntry {
 
 /**
  * Predetermined, founder-approved watch glimpse manifest.
- *
- * IMPORTANT:
- * - Keep this manifest strictly independent of customer form answers.
- * - Supply only pre-cropped, approved partial PNG/JPG images under
- *   `public/watch-glimpses/` so the full watch never ships to the browser.
- * - Update `src` filenames below if your exported assets use `.jpg` or custom names.
+ * Strictly independent of customer answers, name, age, or demographics.
+ * Supply pre-cropped, approved partial PNG/JPG images under `public/watch-glimpses/`.
  */
 export const WATCH_GLIMPSE_MANIFEST: readonly WatchGlimpseEntry[] = [
   {
@@ -28,21 +24,21 @@ export const WATCH_GLIMPSE_MANIFEST: readonly WatchGlimpseEntry[] = [
     order: 1,
     src: "/watch-glimpses/glimpse-1.png",
     alt: "Approved GTC detail glimpse 1",
-    stages: ["adult-check"],
+    stages: ["about-age"],
   },
   {
     id: "glimpse-2",
     order: 2,
     src: "/watch-glimpses/glimpse-2.png",
     alt: "Approved GTC detail glimpse 2",
-    stages: ["contact-email", "contact-phone"],
+    stages: ["contact-city"],
   },
   {
     id: "glimpse-3",
     order: 3,
     src: "/watch-glimpses/glimpse-3.png",
     alt: "Approved GTC detail glimpse 3",
-    stages: ["contact-city", "summary"],
+    stages: ["contact-email", "contact-phone", "billing-delivery", "summary"],
   },
 ] as const;
 

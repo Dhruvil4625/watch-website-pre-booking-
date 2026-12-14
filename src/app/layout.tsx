@@ -24,9 +24,9 @@ const gtcMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "GTC — Gujarat Time Watch Company | Pre-Order Reservation",
+  title: "GTC — Gujarat Time Watch Company | Pre-Booking",
   description:
-    "Reserve your place in the next chapter of GTC (Gujarat Time Watch Company). Configure your expression, finish, and wrist fit.",
+    "Enter the Gujarat Time Watch Company pre-booking experience. View approved glimpses while the complete watch design remains unrevealed.",
 };
 
 export const viewport: Viewport = {
