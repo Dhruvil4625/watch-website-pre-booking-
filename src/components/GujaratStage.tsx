@@ -110,10 +110,7 @@ export function GujaratStage({
       return;
     }
 
-    const isNarrowMobile = width < 768;
-    renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio || 1, isNarrowMobile ? 1.5 : 2)
-    );
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.NoToneMapping;
@@ -174,6 +171,7 @@ export function GujaratStage({
         loadedTexture.colorSpace = THREE.SRGBColorSpace;
         loadedTexture.minFilter = THREE.LinearFilter;
         loadedTexture.magFilter = THREE.LinearFilter;
+        loadedTexture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
         loadedTexture.needsUpdate = true;
 
         scene.background = loadedTexture;
@@ -202,7 +200,7 @@ export function GujaratStage({
       );
       threeRefs.current.camera.updateProjectionMatrix();
       threeRefs.current.renderer.setPixelRatio(
-        Math.min(window.devicePixelRatio || 1, w < 768 ? 1.5 : 2)
+        Math.min(window.devicePixelRatio || 1, 2)
       );
       threeRefs.current.renderer.setSize(w, h);
     };

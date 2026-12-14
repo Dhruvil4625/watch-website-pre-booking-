@@ -32,7 +32,7 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
   opening: {
     yawDeg: -52,
     pitchDeg: 1,
-    fov: 60,
+    fov: 66,
     transitionDuration: 0.9,
     foregroundAccent: "none",
     scrimStrength: 0.24,
@@ -41,7 +41,7 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
   entering: {
     yawDeg: 0,
     pitchDeg: 6,
-    fov: 58,
+    fov: 65,
     transitionDuration: 1.2,
     foregroundAccent: "edge-sweep",
     scrimStrength: 0.22,
@@ -50,7 +50,7 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
   name: {
     yawDeg: 0,
     pitchDeg: 6,
-    fov: 58,
+    fov: 65,
     transitionDuration: 0.8,
     foregroundAccent: "none",
     scrimStrength: 0.28,
@@ -59,7 +59,7 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
   "adult-check": {
     yawDeg: 46,
     pitchDeg: -2,
-    fov: 57,
+    fov: 64,
     transitionDuration: 0.85,
     foregroundAccent: "edge-sweep",
     scrimStrength: 0.28,
@@ -68,7 +68,7 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
   "contact-email": {
     yawDeg: 94,
     pitchDeg: 2,
-    fov: 58,
+    fov: 65,
     transitionDuration: 0.85,
     foregroundAccent: "quiet",
     scrimStrength: 0.32,
@@ -77,7 +77,7 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
   "contact-phone": {
     yawDeg: 142,
     pitchDeg: 5,
-    fov: 59,
+    fov: 66,
     transitionDuration: 0.8,
     foregroundAccent: "quiet",
     scrimStrength: 0.32,
@@ -86,7 +86,7 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
   "contact-city": {
     yawDeg: -165,
     pitchDeg: 3,
-    fov: 59,
+    fov: 66,
     transitionDuration: 0.8,
     foregroundAccent: "quiet",
     scrimStrength: 0.32,
@@ -95,7 +95,7 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
   privacy: {
     yawDeg: -112,
     pitchDeg: 6,
-    fov: 60,
+    fov: 66,
     transitionDuration: 0.85,
     foregroundAccent: "quiet",
     scrimStrength: 0.34,
@@ -104,7 +104,7 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
   summary: {
     yawDeg: -32,
     pitchDeg: -2,
-    fov: 57,
+    fov: 64,
     transitionDuration: 0.85,
     foregroundAccent: "none",
     scrimStrength: 0.3,
@@ -113,7 +113,7 @@ export const PANORAMA_VIEWS: Record<StagePhase, PanoramaStepView> = {
   success: {
     yawDeg: 0,
     pitchDeg: 5,
-    fov: 62,
+    fov: 68,
     transitionDuration: 0.9,
     foregroundAccent: "final-glint",
     scrimStrength: 0.26,
