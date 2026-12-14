@@ -1,43 +1,28 @@
-"use client";
-
-import { motion } from "motion/react";
-import { type ReactNode, useEffect, useRef } from "react";
-import { getSceneVariants } from "@/lib/motion";
+import { useEffect, useRef, type ReactNode } from "react";
+import { ProgressIndicator } from "@/components/ProgressIndicator";
+import type { SceneId } from "@/types/reservation";
 
 interface QuestionSceneProps {
-  sceneKey: string;
-  labelledBy?: string;
-  reducedMotion: boolean;
+  scene: SceneId;
+  active: boolean;
+  opacity: number;
   children: ReactNode;
 }
 
-export function QuestionScene({
-  sceneKey,
-  labelledBy,
-  reducedMotion,
-  children,
-}: QuestionSceneProps) {
-  const variants = getSceneVariants(reducedMotion);
-  const sectionRef = useRef<HTMLElement>(null);
-
+export function QuestionScene({ scene, active, opacity, children }: QuestionSceneProps) {
+  const section = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (sceneKey === "opening") return;
-    sectionRef.current?.focus({ preventScroll: true });
-  }, [sceneKey]);
+    if (active) return;
+    window.scrollTo(0, 0);
+    if (scene !== "opening") section.current?.focus({ preventScroll: true });
+  }, [scene, active]);
 
   return (
-    <motion.section
-      ref={sectionRef}
-      key={sceneKey}
-      tabIndex={-1}
-      aria-labelledby={labelledBy}
-      variants={variants}
-      initial="initial"
-      animate="animate"
-      exit="exit"
-      className="w-full space-y-6 outline-none sm:space-y-8"
-    >
+    <section ref={section} data-scene={scene} className="question"
+      tabIndex={-1} aria-labelledby="question-title"
+      inert={active} style={{ opacity }}>
+      <ProgressIndicator scene={scene} />
       {children}
-    </motion.section>
+    </section>
   );
 }

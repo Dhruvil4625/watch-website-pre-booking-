@@ -8,8 +8,7 @@ export const GTC_CONFIG = {
   brand: {
     shortName: "GTC",
     fullName: "Gujarat Time Watch Company",
-    location: "Surat, 2026, India",
-    privacyEmail: "privacy@gtcwatches.in",
+    location: "Surat, Gujarat",
   },
   panorama: {
     url: "/panoramas/gtc-panorama.jpg",
@@ -17,23 +16,19 @@ export const GTC_CONFIG = {
   sceneOrder: [
     "opening",
     "name",
-    "adult-check",
+    "contact-city",
     "contact-email",
     "contact-phone",
-    "contact-city",
     "privacy",
     "summary",
     "success",
-  ] satisfies SceneId[],
+  ] as SceneId[],
   initialFormState: {
     firstName: "",
-    isAdult: null,
     email: "",
     phone: "",
     city: "",
     privacyConsent: false,
     marketingConsent: false,
-    reservationId: "",
-    createdAt: "",
   } satisfies ReservationFormState,
 } as const;
