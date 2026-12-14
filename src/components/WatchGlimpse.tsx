@@ -7,6 +7,7 @@ import { GTC_EASE } from "@/lib/motion";
 
 interface WatchGlimpseProps {
   glimpse: WatchGlimpseEntry;
+  available: boolean;
   revealed: boolean;
   reducedMotion: boolean;
 }
@@ -18,11 +19,12 @@ interface WatchGlimpseProps {
  */
 export function WatchGlimpse({
   glimpse,
+  available,
   revealed,
   reducedMotion,
 }: WatchGlimpseProps) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const isMissing = failedSrc === glimpse.src;
+  const isMissing = !available || failedSrc === glimpse.src;
 
   return (
     <motion.figure
@@ -48,17 +50,9 @@ export function WatchGlimpse({
       className="relative flex w-full items-center justify-center overflow-hidden rounded-xl"
     >
       {isMissing ? (
-        <div className="flex min-h-[168px] w-full flex-col items-center justify-center rounded-xl border border-dashed border-[rgba(199,166,123,0.35)] bg-[rgba(11,14,24,0.52)] px-5 py-6 text-center backdrop-blur-sm sm:min-h-[240px]">
-          <span className="font-mono text-xs text-[#c7a67b]">
-            Approved glimpse slot {glimpse.order} of 3
-          </span>
-          <span className="mt-2 font-mono text-[11px] text-[#c2beb6]">
-            Missing asset: public{glimpse.src}
-          </span>
-          <span className="mt-1 max-w-xs text-xs text-[#8b8d9c]">
-            Add your founder-approved partial image here (complete watch remains unrevealed).
-          </span>
-        </div>
+        <span className="rounded-full border border-white/15 bg-black/50 px-4 py-2 font-mono text-xs text-[#f3dcba] backdrop-blur-sm">
+          Detail 0{glimpse.order} · Image pending
+        </span>
       ) : (
         <div className="relative flex max-h-[260px] w-full items-center justify-center overflow-hidden rounded-xl sm:max-h-[340px]">
           {/* Ordinary <img> preserving exact aspect ratio, colours, and approved crop */}

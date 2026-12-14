@@ -10,7 +10,8 @@ export const metadata = {
 export default function PrivacyPage() {
   return (
     <main className="min-h-screen bg-[#0b0e18] px-6 py-12 text-[#f4f1ea] sm:px-8 sm:py-16">
-      <div className="mx-auto max-w-2xl">
+      <div aria-hidden="true" className="notice-landscape" style={{ backgroundImage: `url(${GTC_CONFIG.panorama.url})` }} />
+      <div className="relative mx-auto max-w-2xl">
         <div className="mb-10 flex items-center justify-between border-b border-[rgba(244,241,234,0.1)] pb-6">
           <div>
             <p className="font-mono text-xs text-[#c7a67b]">GTC</p>

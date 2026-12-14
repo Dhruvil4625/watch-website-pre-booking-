@@ -51,33 +51,6 @@ export function useOsReducedMotion(): boolean {
   );
 }
 
-// --- WebGL support detection ---
-
-let cachedWebGLSupport: boolean | null = null;
-
-function getWebGLSnapshot(): boolean {
-  if (typeof window === "undefined") return false;
-  if (cachedWebGLSupport !== null) return cachedWebGLSupport;
-  try {
-    const canvas = document.createElement("canvas");
-    cachedWebGLSupport = Boolean(
-      window.WebGLRenderingContext &&
-        (canvas.getContext("webgl2") || canvas.getContext("webgl"))
-    );
-  } catch {
-    cachedWebGLSupport = false;
-  }
-  return cachedWebGLSupport;
-}
-
-export function useWebGLAvailable(): boolean {
-  return useSyncExternalStore(
-    () => () => {},
-    getWebGLSnapshot,
-    () => false
-  );
-}
-
 // --- Reduced motion preference (localStorage-backed user choice) ---
 
 const motionListeners = new Set<() => void>();
