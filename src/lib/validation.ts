@@ -90,6 +90,19 @@ export const postalCodeSchema = z
     "Please enter a valid 6-digit PIN code or postal code (e.g. 395007)."
   );
 
+export const reservationSubmissionSchema = z.strictObject({
+  firstName: firstNameSchema,
+  email: emailSchema,
+  phone: phoneSchema,
+  city: citySchema,
+  privacyConsent: z.literal(true, {
+    error: "Please review and accept the privacy notice.",
+  }),
+  marketingConsent: z.boolean(),
+});
+
+export type ReservationSubmission = z.infer<typeof reservationSubmissionSchema>;
+
 export const bookingCreateSchema = z.object({
   firstName: firstNameSchema,
   ageBracket: adultAgeBracketSchema,

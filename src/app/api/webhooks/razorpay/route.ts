@@ -1,8 +1,12 @@
 import { createHash } from "node:crypto";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { getDb, withWriteTransaction } from "@/server/db";
 import type { StoredBookingRow } from "@/server/bookingService";
 import { verifyWebhookSignature } from "@/server/razorpayService";
+import { testKeys } from "@/server/offer";
+import { orderId as checkoutOrderId, paymentId as checkoutPaymentId, validSignature } from "@/server/razorpay";
+import { db as checkoutDb } from "@/server/store";
+import { processEvent } from "@/server/jobs";
 import {
   reconcilePaymentAuthorized,
   reconcilePaymentCaptured,
@@ -42,11 +46,51 @@ interface WebhookPayload {
   };
 }
 
+async function handleTestCheckoutWebhook(request: Request, rawBody: string) {
+  const id = request.headers.get("x-razorpay-event-id");
+  if (!id || id.length > 200) return new Response(null, { status: 400 });
+
+  let event: {
+    event?: string;
+    payload?: {
+      payment?: { entity?: { id?: string; order_id?: string } };
+      order?: { entity?: { id?: string } };
+      refund?: { entity?: { payment_id?: string } };
+    };
+  };
+  try {
+    event = JSON.parse(rawBody);
+  } catch {
+    return new Response(null, { status: 400 });
+  }
+
+  const kind = event.event;
+  if (!["payment.authorized", "payment.captured", "payment.failed", "order.paid", "refund.processed"].includes(kind ?? "")) {
+    return new Response(null, { status: 204 });
+  }
+  const payload = event.payload;
+  const order = checkoutOrderId.safeParse(payload?.payment?.entity?.order_id ?? payload?.order?.entity?.id);
+  const payment = checkoutPaymentId.safeParse(payload?.payment?.entity?.id ?? payload?.refund?.entity?.payment_id);
+  if (!order.success && !payment.success) return new Response(null, { status: 400 });
+
+  const saved = checkoutDb().prepare(`INSERT INTO events(id,kind,order_id,payment_id,received)
+    VALUES (?,?,?,?,?) ON CONFLICT(id) DO NOTHING`)
+    .run(id, kind ?? "", order.data ?? null, payment.data ?? null, Date.now());
+  if (saved.changes) {
+    after(() => processEvent(id).catch(() => console.warn("[GTC] Webhook queued for retry.")));
+  }
+  return new Response(null, { status: 202 });
+}
+
 export async function POST(request: Request) {
   const rawBody = await request.text();
   const signature = request.headers.get("x-razorpay-signature");
 
   if (!verifyWebhookSignature(rawBody, signature)) {
+    const keys = testKeys();
+    if (keys && validSignature(rawBody, signature, keys.webhook)) {
+      return handleTestCheckoutWebhook(request, rawBody);
+    }
     return NextResponse.json(
       { ok: false, error: "Invalid webhook signature." },
       { status: 401 }

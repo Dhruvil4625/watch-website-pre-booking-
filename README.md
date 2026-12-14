@@ -1,24 +1,22 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# GTC pre-booking preview
 
-## Getting Started
+Use Node.js 24 with the built-in SQLite module. From the repository root run `npm ci` and `npm run dev`. Use sample details only. The default journey ends at review. The approved-image list in `src/config/glimpses.ts` is empty until the founder supplies already cropped files.
 
-First, run the development server:
+## Verify locally
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+Run `npm run lint`, `npm run build`, then `node --test tests/checkout.test.mjs`. The integration test starts an isolated Next.js server with temporary SQLite storage and simulated payment and email providers. The test fixture’s amounts are synthetic.
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+## Razorpay test checkout
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Use an ignored `.env.local` or server secret manager. See `.env.example` for the names. Set `APP_BASE_URL` to the exact HTTPS origin of the app, or the loopback origin for local tests. Set `PAYMENT_MODE=test` and provide a Razorpay Test key pair and a separate test webhook secret. The server accepts only `rzp_test_` key IDs.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+Set `GTC_TEST_OFFER` to one JSON object matching `testOfferSchema` in `src/server/offer.ts`. All amounts are integer paise. Subtotal covers the stated quantity before taxes and shipping. Total includes both. The balance equals total minus due. For `advance_deposit`, specify refundability, how the deposit applies and when and how the balance is payable. Use test terms and fictional data. The server hashes the entire offer for review and stores its snapshot.
+
+Configure automatic capture in the test account. Send signed events to `/api/webhooks/razorpay` for payment.authorized, payment.captured, payment.failed, order.paid and refund.processed. Schedule a private POST to `/api/maintenance` every minute with a bearer token matching `GTC_MAINTENANCE_TOKEN` (at least 32 random characters). This retries reconciliation, receipts and delivery, and reports flagged references. Investigate unresolved provider responses against the stored receipt reference before considering a replacement order.
+
+Run one app instance with a persistent private volume. The default database is `.data/checkout-test/test.sqlite`, including private PDF bytes. Use `GTC_TEST_DATA_DIR` outside public files to relocate it. The HttpOnly booking session expires after 24 hours. Use a new browser context for a separate test booking. Configure `RESEND_TEST_API_KEY` only for sandbox delivery. Undelivered jobs older than the provider deduplication window require review.
+
+Historical free reservations stay in their existing storage. The old submission endpoint returns HTTP 410. Production deployment, retention and backup policy, accounting documents, real email routing and live payment activation require separate approval and implementation.
 
 ## Learn More
 
