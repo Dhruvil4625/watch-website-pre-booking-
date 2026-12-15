@@ -1,30 +1,168 @@
 import type { SceneId } from "@/types/reservation";
 
-export type StagePhase = SceneId | "entering";
+export type InterludeId =
+  | "entering"
+  | "interlude-crown"
+  | "interlude-craft"
+  | "interlude-rotor";
 
-interface Landscape {
+export type StagePhase = SceneId | InterludeId;
+
+export interface LandscapeConfig {
+  /** Video asset served from `public/videos/`. */
+  videoSrc: string;
+  /** Landscape poster image under `public/landscapes/` for reduced motion & fallback. */
   file: string;
-  /** Horizontal focal point for the narrow portrait crop. */
+  /** Horizontal focal point for narrow portrait crop. */
   focus: number;
-  /** Fraction of the image below which highlights are water reflections. */
+  /** Fraction of image below which highlights shimmer softly in reduced-motion/poster mode. */
   waterline?: number;
 }
 
-// Scenery is independent of answers and of the approved product manifest.
-export const LANDSCAPES: Record<SceneId, Landscape> = {
-  opening: { file: "lake", focus: 84, waterline: 0.76 },
-  name: { file: "stepwell", focus: 81, waterline: 0.93 },
-  "about-age": { file: "jali", focus: 80 },
-  "contact-city": { file: "rooftops", focus: 87 },
-  "contact-email": { file: "kutch", focus: 79, waterline: 0.58 },
-  "contact-phone": { file: "patola", focus: 78 },
-  "billing-delivery": { file: "haveli", focus: 80 },
-  privacy: { file: "banyan", focus: 77 },
-  summary: { file: "modhera", focus: 88, waterline: 0.72 },
-  verifying: { file: "diya", focus: 79, waterline: 0.68 },
-  success: { file: "dawn", focus: 78, waterline: 0.65 },
+export interface VideoInterludeConfig {
+  id: InterludeId;
+  targetScene: SceneId;
+  videoSrc: string;
+  durationMs: number;
+  eyebrow: string;
+  headlinePrimary: string;
+  headlineAccent: string;
+  subheadline: string;
+}
+
+export const VIDEO_ASSETS = {
+  review: "/videos/GTC-Review-Desktop.mp4",
+  crown: "/videos/GTC-Crown-Gold-Desktop.mp4",
+  bracelet: "/videos/GTC-Bracelet-Web.mp4",
+  rotor: "/videos/GTC-Rotor-Web.mp4",
+} as const;
+
+/**
+ * Per-scene background video + fallback landscape configuration.
+ * Consecutive scenes sharing the same `videoSrc` keep playing continuously
+ * without restarting, while chapter transitions crossfade to the next video.
+ */
+export const LANDSCAPES: Record<SceneId, LandscapeConfig> = {
+  opening: {
+    videoSrc: VIDEO_ASSETS.review,
+    file: "stepwell",
+    focus: 76,
+    waterline: 0.9,
+  },
+  name: {
+    videoSrc: VIDEO_ASSETS.review,
+    file: "stepwell",
+    focus: 76,
+    waterline: 0.9,
+  },
+  "about-age": {
+    videoSrc: VIDEO_ASSETS.crown,
+    file: "jali",
+    focus: 76,
+  },
+  "contact-city": {
+    videoSrc: VIDEO_ASSETS.crown,
+    file: "rooftops",
+    focus: 76,
+  },
+  "contact-email": {
+    videoSrc: VIDEO_ASSETS.bracelet,
+    file: "kutch",
+    focus: 75,
+    waterline: 0.58,
+  },
+  "contact-phone": {
+    videoSrc: VIDEO_ASSETS.bracelet,
+    file: "patola",
+    focus: 75,
+  },
+  "billing-delivery": {
+    videoSrc: VIDEO_ASSETS.bracelet,
+    file: "haveli",
+    focus: 75,
+  },
+  privacy: {
+    videoSrc: VIDEO_ASSETS.bracelet,
+    file: "banyan",
+    focus: 75,
+  },
+  summary: {
+    videoSrc: VIDEO_ASSETS.rotor,
+    file: "modhera",
+    focus: 75,
+    waterline: 0.72,
+  },
+  verifying: {
+    videoSrc: VIDEO_ASSETS.rotor,
+    file: "diya",
+    focus: 75,
+    waterline: 0.68,
+  },
+  success: {
+    videoSrc: VIDEO_ASSETS.rotor,
+    file: "dawn",
+    focus: 75,
+    waterline: 0.65,
+  },
 };
 
-export function landscapeUrl(scene: SceneId) {
+export const VIDEO_INTERLUDES: Record<InterludeId, VideoInterludeConfig> = {
+  entering: {
+    id: "entering",
+    targetScene: "name",
+    videoSrc: VIDEO_ASSETS.review,
+    durationMs: 2200,
+    eyebrow: "Gujarat Time Watch Company",
+    headlinePrimary: "Every second",
+    headlineAccent: "holds a story.",
+    subheadline: "Enter the stepwell before your reservation begins.",
+  },
+  "interlude-crown": {
+    id: "interlude-crown",
+    targetScene: "about-age",
+    videoSrc: VIDEO_ASSETS.crown,
+    durationMs: 3600,
+    eyebrow: "Chapter I · Crafted Steel & Detail",
+    headlinePrimary: "Welcome, {name}.",
+    headlineAccent: "Sculpted to the crown.",
+    subheadline: "Milled steel meets our signature gold GTC crest ahead of your details.",
+  },
+  "interlude-craft": {
+    id: "interlude-craft",
+    targetScene: "contact-email",
+    videoSrc: VIDEO_ASSETS.bracelet,
+    durationMs: 3600,
+    eyebrow: "Chapter II · Luxury Craftsmanship",
+    headlinePrimary: "Story of precision",
+    headlineAccent: "watchmaking.",
+    subheadline: "Experience luxury watches crafted across brushed steel and enduring tolerances.",
+  },
+  "interlude-rotor": {
+    id: "interlude-rotor",
+    targetScene: "summary",
+    videoSrc: VIDEO_ASSETS.rotor,
+    durationMs: 4000,
+    eyebrow: "Chapter III · Mechanical Reveal",
+    headlinePrimary: "It’s Time",
+    headlineAccent: "From Gujarat Time Company.",
+    subheadline: "Confirm your shipment address and pre-booking payment.",
+  },
+};
+
+export function landscapeUrl(scene: SceneId): string {
   return `/landscapes/${LANDSCAPES[scene].file}.webp`;
+}
+
+export function resolveStageScene(phase: StagePhase): SceneId {
+  if (phase in VIDEO_INTERLUDES) {
+    return VIDEO_INTERLUDES[phase as InterludeId].targetScene;
+  }
+  return phase as SceneId;
+}
+
+export function resolveStageVideo(phase: StagePhase): string {
+  if (phase in VIDEO_INTERLUDES) {
+    return VIDEO_INTERLUDES[phase as InterludeId].videoSrc;
+  }
+  return LANDSCAPES[phase as SceneId].videoSrc;
 }

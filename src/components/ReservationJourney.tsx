@@ -13,10 +13,16 @@ import { ExperienceShell } from "@/components/ExperienceShell";
 import { GujaratStage } from "@/components/GujaratStage";
 import { QuestionScene } from "@/components/QuestionScene";
 import { SubmissionSuccess } from "@/components/SubmissionSuccess";
+import { VideoInterludeOverlay } from "@/components/VideoInterludeOverlay";
 import { WatchGlimpse } from "@/components/WatchGlimpse";
 import { getGlimpseForStage } from "@/config/glimpses";
 import { GTC_CONFIG } from "@/config/gtc";
-import type { StagePhase } from "@/config/scenes";
+import {
+  resolveStageScene,
+  type InterludeId,
+  type StagePhase,
+  VIDEO_INTERLUDES,
+} from "@/config/scenes";
 import {
   clearOpaqueBookingRecovery,
   readOpaqueBookingRecovery,
@@ -55,8 +61,7 @@ const PROGRESS_SCENES: SceneId[] = [
 type TransitionPhase = "idle" | "exiting" | "shifting";
 
 const EXIT_MS = 160;
-const SHIFT_MS = 680;
-const ENTRANCE_SHIFT_MS = 1100;
+const SHIFT_MS = 420;
 
 interface RazorpayCheckoutInstance {
   on: (
@@ -301,7 +306,7 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
   );
 
   const transitionForwardTo = useCallback(
-    (target: SceneId, options?: { isBegin?: boolean }) => {
+    (target: SceneId, options?: { interlude?: InterludeId }) => {
       if (reducedMotion) {
         jumpToScene(target);
         return;
@@ -315,10 +320,14 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
       setTransitionPhase("exiting");
 
       const exitTimer = setTimeout(() => {
-        setPendingStage(options?.isBegin ? "entering" : target);
+        const stagePhase: StagePhase = options?.interlude ?? target;
+        setPendingStage(stagePhase);
         setTransitionPhase("shifting");
 
-        const shiftDuration = options?.isBegin ? ENTRANCE_SHIFT_MS : SHIFT_MS;
+        const shiftDuration = options?.interlude
+          ? VIDEO_INTERLUDES[options.interlude].durationMs
+          : SHIFT_MS;
+
         const settleTimer = setTimeout(() => {
           setPendingStage(null);
           setTransitionPhase("idle");
@@ -337,14 +346,16 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
   );
 
   const handleBegin = () => {
-    transitionForwardTo("name", { isBegin: true });
+    transitionForwardTo("name", { interlude: "entering" });
   };
 
   const handleSkipTransition = () => {
     const target =
-      pendingStage && pendingStage !== "entering"
-        ? pendingStage
-        : GTC_CONFIG.sceneOrder[currentSceneIndex + 1] ?? "name";
+      pendingStage && pendingStage in VIDEO_INTERLUDES
+        ? VIDEO_INTERLUDES[pendingStage as InterludeId].targetScene
+        : pendingStage
+          ? (pendingStage as SceneId)
+          : (GTC_CONFIG.sceneOrder[currentSceneIndex + 1] ?? "name");
     jumpToScene(target);
   };
 
@@ -369,9 +380,18 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
     }
 
     const nextScene = GTC_CONFIG.sceneOrder[currentSceneIndex + 1];
-    if (nextScene) {
-      transitionForwardTo(nextScene);
-    }
+    if (!nextScene) return;
+
+    const interlude: InterludeId | undefined =
+      scene === "name"
+        ? "interlude-crown"
+        : scene === "contact-city"
+          ? "interlude-craft"
+          : scene === "privacy"
+            ? "interlude-rotor"
+            : undefined;
+
+    transitionForwardTo(nextScene, { interlude });
   };
 
   const handleAgeSelect = (bracket: AgeBracket) => {
@@ -638,8 +658,14 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
   };
 
   const displayName = form.firstName.trim();
+  const activeInterlude =
+    pendingStage && pendingStage in VIDEO_INTERLUDES
+      ? VIDEO_INTERLUDES[pendingStage as InterludeId]
+      : null;
   const activeGlimpse =
-    activeStagePhase === "entering" ? null : getGlimpseForStage(activeStagePhase);
+    activeInterlude || transitionPhase === "shifting"
+      ? null
+      : getGlimpseForStage(resolveStageScene(activeStagePhase));
   const showQuestionContent = transitionPhase === "idle";
   const amountDueDisplay =
     offer?.amountDueNowPaise !== null && offer?.amountDueNowPaise !== undefined
@@ -663,7 +689,7 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
         stageSlot={
           <GujaratStage
             phase={activeStagePhase}
-            isInputFocused={isInputFocused || checkoutModalOpen || isProcessingCheckout}
+            freezeVideo={checkoutModalOpen}
             reducedMotion={reducedMotion}
           />
         }
@@ -678,16 +704,19 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
           ) : undefined
         }
       >
-        {transitionPhase === "shifting" ? (
+        {transitionPhase === "shifting" && activeInterlude ? (
+          <VideoInterludeOverlay
+            interlude={activeInterlude}
+            visitorName={displayName}
+            reducedMotion={reducedMotion}
+            onSkip={handleSkipTransition}
+          />
+        ) : transitionPhase === "shifting" ? (
           <div className="flex min-h-36 flex-col items-start justify-end space-y-4">
-            {pendingStage === "entering" ? (
-              <p className="font-mono text-xs text-[#c7a67b]">
-                Entering the stepwell
-              </p>
-            ) : null}
             <button
               type="button"
               onClick={handleSkipTransition}
+              data-testid="skip-video-button"
               className="inline-flex min-h-11 items-center rounded-lg border border-[rgba(244,241,234,0.24)] bg-[rgba(11,14,24,0.68)] px-4 py-2 text-xs font-medium text-[#f4f1ea] backdrop-blur-sm transition-colors hover:border-[#c7a67b]"
             >
               Skip
@@ -745,20 +774,31 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
               </div>
             ) : null}
 
-            <div className="relative w-fit pt-2">
-              {!reducedMotion ? (
-                <span
-                  aria-hidden="true"
-                  className="pointer-events-none absolute -inset-1 rounded-xl bg-gradient-to-r from-transparent via-[rgba(199,166,123,0.26)] to-transparent opacity-70 blur-sm"
-                />
-              ) : null}
-              <div className="relative">
-                <ContinueButton
-                  label="Begin your reservation"
-                  onClick={handleBegin}
-                  reducedMotion={reducedMotion}
-                />
+            <div className="flex flex-wrap items-center gap-3 pt-2">
+              <div className="relative w-fit">
+                {!reducedMotion ? (
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -inset-1 rounded-xl bg-gradient-to-r from-transparent via-[rgba(199,166,123,0.26)] to-transparent opacity-70 blur-sm"
+                  />
+                ) : null}
+                <div className="relative">
+                  <ContinueButton
+                    label="Begin your reservation"
+                    onClick={handleBegin}
+                    reducedMotion={reducedMotion}
+                  />
+                </div>
               </div>
+
+              <button
+                type="button"
+                onClick={() => jumpToScene("name")}
+                data-testid="skip-opening-video"
+                className="inline-flex min-h-12 items-center rounded-lg border border-[rgba(244,241,234,0.22)] bg-[rgba(11,14,24,0.55)] px-4 py-2 text-xs font-medium text-[#e2ded6] backdrop-blur-sm transition-colors hover:border-[#c7a67b] hover:text-[#f4f1ea]"
+              >
+                Skip intro
+              </button>
             </div>
           </QuestionScene>
         ) : null}
@@ -968,8 +1008,8 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
           >
             <AnimatedHeadline
               id="scene-address-title"
-              eyebrow="Billing & delivery"
-              headline="Where should your billing documentation be addressed?"
+              eyebrow="Shipment & billing"
+              headline="Where should we ship & address your pre-booking?"
               reducedMotion={reducedMotion}
             />
 
@@ -1104,11 +1144,11 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
               id="scene-summary-title"
               eyebrow={
                 offer?.paymentMode === "test"
-                  ? "Order review · TEST MODE"
-                  : "Order review"
+                  ? "Shipment & payment · TEST MODE"
+                  : "Shipment & payment"
               }
               headline={`Ready when you are, ${displayName}.`}
-              subheadline="Review your details, amount due, and stated terms before Razorpay checkout."
+              subheadline="Review your shipment details, amount due, and stated terms before Razorpay checkout."
               reducedMotion={reducedMotion}
             />
 
