@@ -754,8 +754,9 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
               id="scene-opening-title"
               eyebrow="Gujarat Time Watch Company"
               headline={<>A new chapter <em>in time.</em></>}
-              subheadline="Journey through Gujarat as we introduce our timepiece, one detail at a time."
+              subheadline="Forget Swiss. Stop wearing copy watches — experience real luxury and craftsmanship from Gujarat."
               reducedMotion={reducedMotion}
+              arrivalZoom
             />
 
             {offer ? (

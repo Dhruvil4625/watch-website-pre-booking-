@@ -10,6 +10,7 @@ interface AnimatedHeadlineProps {
   headline: React.ReactNode;
   subheadline?: string;
   reducedMotion: boolean;
+  arrivalZoom?: boolean;
   as?: "h1" | "h2";
 }
 
@@ -20,6 +21,7 @@ export function AnimatedHeadline({
   headline,
   subheadline,
   reducedMotion,
+  arrivalZoom = false,
   as = "h1",
 }: AnimatedHeadlineProps) {
   const variants = getHeadlineVariants(reducedMotion);
@@ -49,15 +51,35 @@ export function AnimatedHeadline({
         </motion.p>
       ) : null}
 
-      <HeadingTag
-        id={id}
-        variants={variants}
-        initial="initial"
-        animate="animate"
-        className="font-display text-3xl font-medium leading-[1.12] tracking-tight text-[#f4f1ea] drop-shadow-[0_2px_14px_rgba(11,14,24,0.85)] sm:text-4xl lg:text-5xl"
-      >
-        {headline}
-      </HeadingTag>
+      {arrivalZoom && !reducedMotion ? (
+        <div className="arrival-wrap">
+          {as === "h2" ? (
+            <h2
+              id={id}
+              className="arrival-zoom-out font-display text-3xl font-medium leading-[1.12] tracking-tight text-[#f4f1ea] drop-shadow-[0_2px_14px_rgba(11,14,24,0.85)] sm:text-4xl lg:text-5xl"
+            >
+              {headline}
+            </h2>
+          ) : (
+            <h1
+              id={id}
+              className="arrival-zoom-out font-display text-3xl font-medium leading-[1.12] tracking-tight text-[#f4f1ea] drop-shadow-[0_2px_14px_rgba(11,14,24,0.85)] sm:text-4xl lg:text-5xl"
+            >
+              {headline}
+            </h1>
+          )}
+        </div>
+      ) : (
+        <HeadingTag
+          id={id}
+          variants={variants}
+          initial="initial"
+          animate="animate"
+          className="font-display text-3xl font-medium leading-[1.12] tracking-tight text-[#f4f1ea] drop-shadow-[0_2px_14px_rgba(11,14,24,0.85)] sm:text-4xl lg:text-5xl"
+        >
+          {headline}
+        </HeadingTag>
+      )}
 
       {subheadline ? (
         <motion.p

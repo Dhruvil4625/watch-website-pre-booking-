@@ -108,6 +108,7 @@ export function ExperienceShell({
       onPointerUp={event => { if (dragOriginRef.current) clearPointer(event); }}
       onPointerCancel={clearPointer}
       onPointerLeave={clearPointer}
+      data-motion={reducedMotion ? "reduced" : "full"}
       className="booking-world relative flex min-h-[100dvh] flex-col justify-between text-[#f4f1ea]"
     >
       {stageSlot}

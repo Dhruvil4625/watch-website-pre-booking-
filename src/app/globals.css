@@ -55,6 +55,61 @@ body {
   *::after {
     scroll-behavior: auto !important;
   }
+
+  .arrival-zoom-out,
+  .arrival-zoom-out-delayed {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+    filter: none !important;
+  }
+}
+
+.arrival-wrap {
+  overflow: hidden;
+  padding-block: 0.14em;
+  margin-block: -0.14em;
+}
+
+.arrival-zoom-out {
+  display: inline-block;
+  transform-origin: left center;
+  transform: scale(1.55);
+  opacity: 0;
+  filter: blur(8px);
+  will-change: transform, opacity, filter;
+  animation: zoomOutArrive 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.arrival-zoom-out-delayed {
+  display: inline-block;
+  transform-origin: left center;
+  transform: scale(1.55);
+  opacity: 0;
+  filter: blur(8px);
+  will-change: transform, opacity, filter;
+  animation: zoomOutArrive 1.1s cubic-bezier(0.22, 1, 0.36, 1) 0.16s forwards;
+}
+
+[data-motion="reduced"] .arrival-zoom-out,
+[data-motion="reduced"] .arrival-zoom-out-delayed {
+  animation: none !important;
+  transform: none !important;
+  opacity: 1 !important;
+  filter: none !important;
+}
+
+@keyframes zoomOutArrive {
+  0% {
+    transform: scale(1.55);
+    opacity: 0;
+    filter: blur(8px);
+  }
+  100% {
+    transform: scale(1);
+    opacity: 1;
+    filter: blur(0);
+  }
 }
 
 .experience {
