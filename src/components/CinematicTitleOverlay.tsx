@@ -448,9 +448,9 @@ export function CinematicTitleOverlay({
       if (isHeroShift && heroPartRef.current) {
         // Compute exact translation & scale from Part 1's final left slot to full-screen center
         const r1 = heroPartRef.current.getBoundingClientRect();
-        const heroTargetW = portrait ? vw * 0.70 : vw * 0.54;
+        const heroTargetW = portrait ? vw * 0.78 : vw * 0.66;
         const maxScaleW = r1.width > 0 ? heroTargetW / r1.width : 2.6;
-        const maxScaleH = r1.height > 0 ? (vh * 0.40) / r1.height : 2.6;
+        const maxScaleH = r1.height > 0 ? (vh * 0.42) / r1.height : 2.6;
         const heroScale = Math.max(1.75, Math.min(4.2, maxScaleW, maxScaleH));
         const heroX = vw / 2 - (r1.left + r1.width / 2);
         const heroY = vh / 2 - (r1.top + r1.height / 2);
