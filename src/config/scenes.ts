@@ -3,6 +3,7 @@ import type { SceneId } from "@/types/reservation";
 export type InterludeId =
   | "entering"
   | "interlude-crown"
+  | "interlude-copy"
   | "interlude-craft"
   | "interlude-rotor";
 
@@ -23,12 +24,17 @@ export interface VideoInterludeConfig {
   id: InterludeId;
   targetScene: SceneId;
   videoSrc: string;
-  durationMs: number;
-  eyebrow: string;
-  headlinePrimary: string;
-  headlineAccent: string;
-  subheadline: string;
+  /** Synchronized title text (warm ivory) */
+  primaryText: string;
+  /** Synchronized accent word/phrase (italic champagne gold) */
+  accentText: string;
+  /** Audio cue path (played from t=0 if sound enabled) */
+  audioUrl?: string;
+  /** Total synchronized sequence duration in seconds (5.20s matches GTC-Title.mp3) */
+  durationSeconds: number;
 }
+
+export const TITLE_AUDIO_URL = "/audio/GTC-Title.mp3";
 
 export const VIDEO_ASSETS = {
   review: "/videos/GTC-Review-Desktop.mp4",
@@ -111,41 +117,46 @@ export const VIDEO_INTERLUDES: Record<InterludeId, VideoInterludeConfig> = {
     id: "entering",
     targetScene: "name",
     videoSrc: VIDEO_ASSETS.review,
-    durationMs: 2600,
-    eyebrow: "Gujarat Time Watch Company",
-    headlinePrimary: "Forget Swiss.",
-    headlineAccent: "Time begins in Gujarat.",
-    subheadline: "Step into our world before you place your reservation.",
+    primaryText: "Discover Your",
+    accentText: "Time",
+    audioUrl: TITLE_AUDIO_URL,
+    durationSeconds: 5.2,
   },
   "interlude-crown": {
     id: "interlude-crown",
     targetScene: "about-age",
     videoSrc: VIDEO_ASSETS.crown,
-    durationMs: 3800,
-    eyebrow: "Welcome, {name} · Authenticity First",
-    headlinePrimary: "Stop wearing",
-    headlineAccent: "copy watches.",
-    subheadline: "Original engineering, milled steel, and our signature gold crest — built without shortcuts.",
+    primaryText: "Forget Swiss.",
+    accentText: "Time begins in Gujarat.",
+    audioUrl: TITLE_AUDIO_URL,
+    durationSeconds: 5.2,
+  },
+  "interlude-copy": {
+    id: "interlude-copy",
+    targetScene: "contact-city",
+    videoSrc: VIDEO_ASSETS.crown,
+    primaryText: "Stop wearing",
+    accentText: "copy watches.",
+    audioUrl: TITLE_AUDIO_URL,
+    durationSeconds: 5.2,
   },
   "interlude-craft": {
     id: "interlude-craft",
     targetScene: "contact-email",
     videoSrc: VIDEO_ASSETS.bracelet,
-    durationMs: 3800,
-    eyebrow: "Chapter II · Horological Craftsmanship",
-    headlinePrimary: "Experience real luxury",
-    headlineAccent: "and craftsmanship.",
-    subheadline: "Every brushed link and dial detail shaped with enduring discipline.",
+    primaryText: "Experience real luxury",
+    accentText: "and craftsmanship.",
+    audioUrl: TITLE_AUDIO_URL,
+    durationSeconds: 5.2,
   },
   "interlude-rotor": {
     id: "interlude-rotor",
     targetScene: "summary",
     videoSrc: VIDEO_ASSETS.rotor,
-    durationMs: 4000,
-    eyebrow: "Chapter III · Before Shipment & Payment",
-    headlinePrimary: "It’s Time",
-    headlineAccent: "From Gujarat Time Company.",
-    subheadline: "Review your shipment address and pre-booking payment.",
+    primaryText: "It’s Time",
+    accentText: "From Gujarat Time Company.",
+    audioUrl: TITLE_AUDIO_URL,
+    durationSeconds: 5.2,
   },
 };
 

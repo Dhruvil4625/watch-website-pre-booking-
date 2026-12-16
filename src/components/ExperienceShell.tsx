@@ -20,6 +20,7 @@ interface ExperienceShellProps {
   reducedMotion: boolean;
   isOsMotionDefault?: boolean;
   isInputFocused: boolean;
+  inertBackground?: boolean;
   onInputFocusChange: (focused: boolean) => void;
   onToggleReducedMotion: () => void;
   onBrandClick?: () => void;
@@ -44,6 +45,7 @@ export function ExperienceShell({
   reducedMotion,
   isOsMotionDefault = false,
   isInputFocused,
+  inertBackground = false,
   onInputFocusChange,
   onToggleReducedMotion,
   onBrandClick,
@@ -108,13 +110,18 @@ export function ExperienceShell({
       onPointerUp={event => { if (dragOriginRef.current) clearPointer(event); }}
       onPointerCancel={clearPointer}
       onPointerLeave={clearPointer}
+      inert={inertBackground || undefined}
       data-motion={reducedMotion ? "reduced" : "full"}
       className="booking-world relative flex min-h-[100dvh] flex-col justify-between text-[#f4f1ea]"
     >
       {stageSlot}
 
       {/* Discreet Perimeter Header */}
-      <header className="relative z-10 w-full">
+      <header
+        className={`relative z-10 w-full transition-opacity duration-300 ${
+          inertBackground ? "opacity-0" : "opacity-100"
+        }`}
+      >
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-4 sm:px-8 sm:py-5">
           <Link
             href="/"
@@ -176,7 +183,11 @@ export function ExperienceShell({
       </main>
 
       {/* Discreet Perimeter Footer */}
-      <footer className="relative z-10 w-full">
+      <footer
+        className={`relative z-10 w-full transition-opacity duration-300 ${
+          inertBackground ? "opacity-0" : "opacity-100"
+        }`}
+      >
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-5 py-4 text-xs text-[#d0ccc4] sm:px-8">
           <Link
             href="/"

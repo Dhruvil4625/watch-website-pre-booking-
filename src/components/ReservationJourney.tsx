@@ -13,16 +13,21 @@ import { ExperienceShell } from "@/components/ExperienceShell";
 import { GujaratStage } from "@/components/GujaratStage";
 import { QuestionScene } from "@/components/QuestionScene";
 import { SubmissionSuccess } from "@/components/SubmissionSuccess";
-import { VideoInterludeOverlay } from "@/components/VideoInterludeOverlay";
+import { CinematicTitleOverlay } from "@/components/CinematicTitleOverlay";
 import { WatchGlimpse } from "@/components/WatchGlimpse";
 import { getGlimpseForStage } from "@/config/glimpses";
 import { GTC_CONFIG } from "@/config/gtc";
 import {
   resolveStageScene,
+  TITLE_AUDIO_URL,
   type InterludeId,
   type StagePhase,
   VIDEO_INTERLUDES,
 } from "@/config/scenes";
+import {
+  preloadTitleAudio,
+  unlockTitleAudioContext,
+} from "@/lib/title-audio";
 import {
   clearOpaqueBookingRecovery,
   readOpaqueBookingRecovery,
@@ -115,6 +120,8 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
   const [isProcessingCheckout, setIsProcessingCheckout] = useState(false);
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
   const [isInputFocused, setIsInputFocused] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [hasPlayedEntryTitle, setHasPlayedEntryTitle] = useState(false);
   const [offer, setOffer] = useState<OfferSnapshot | null>(null);
   const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
 
@@ -132,6 +139,7 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
   }, []);
 
   useEffect(() => {
+    void preloadTitleAudio(TITLE_AUDIO_URL);
     return () => clearTransitionTimers();
   }, [clearTransitionTimers]);
 
@@ -307,27 +315,35 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
 
   const transitionForwardTo = useCallback(
     (target: SceneId, options?: { interlude?: InterludeId }) => {
-      if (reducedMotion) {
-        jumpToScene(target);
-        return;
-      }
+      if (transitionPhase !== "idle" || pendingStage !== null) return;
 
       clearTransitionTimers();
       // Enter can unmount a focused input without firing blur.
       setIsInputFocused(false);
       setErrorMessage(null);
       setStatusMessage(null);
-      setTransitionPhase("exiting");
 
-      const exitTimer = setTimeout(() => {
-        const stagePhase: StagePhase = options?.interlude ?? target;
-        setPendingStage(stagePhase);
+      // CinematicTitleOverlay handles both full motion (5.2s GSAP wave + audio)
+      // and reduced motion (settled complete phrase with immediate continuation).
+      // Mount immediately at t=0 so the 0.00-0.40s scrim fade & Web Audio cue stay locked to the click gesture.
+      if (options?.interlude) {
+        if (options.interlude === "entering") {
+          setHasPlayedEntryTitle(true);
+        }
+        setPendingStage(options.interlude);
         setTransitionPhase("shifting");
+        return;
+      }
 
-        const shiftDuration = options?.interlude
-          ? VIDEO_INTERLUDES[options.interlude].durationMs
-          : SHIFT_MS;
+      if (reducedMotion) {
+        jumpToScene(target);
+        return;
+      }
 
+      setTransitionPhase("exiting");
+      const exitTimer = setTimeout(() => {
+        setPendingStage(target);
+        setTransitionPhase("shifting");
         const settleTimer = setTimeout(() => {
           setPendingStage(null);
           setTransitionPhase("idle");
@@ -335,21 +351,40 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
             ...prev,
             scene: target,
           }));
-        }, shiftDuration);
-
+        }, SHIFT_MS);
         timersRef.current.push(settleTimer);
       }, EXIT_MS);
 
       timersRef.current.push(exitTimer);
     },
-    [clearTransitionTimers, jumpToScene, reducedMotion, updateDraft]
+    [
+      clearTransitionTimers,
+      jumpToScene,
+      pendingStage,
+      reducedMotion,
+      transitionPhase,
+      updateDraft,
+    ]
   );
 
-  const handleBegin = () => {
-    transitionForwardTo("name", { interlude: "entering" });
+  const handleEnterWithSound = () => {
+    if (transitionPhase !== "idle" || pendingStage !== null) return;
+    unlockTitleAudioContext();
+    setSoundEnabled(true);
+    transitionForwardTo("name", {
+      interlude: hasPlayedEntryTitle ? undefined : "entering",
+    });
   };
 
-  const handleSkipTransition = () => {
+  const handleEnterSilently = () => {
+    if (transitionPhase !== "idle" || pendingStage !== null) return;
+    setSoundEnabled(false);
+    transitionForwardTo("name", {
+      interlude: hasPlayedEntryTitle ? undefined : "entering",
+    });
+  };
+
+  const handleSkipTransition = useCallback(() => {
     const target =
       pendingStage && pendingStage in VIDEO_INTERLUDES
         ? VIDEO_INTERLUDES[pendingStage as InterludeId].targetScene
@@ -357,7 +392,7 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
           ? (pendingStage as SceneId)
           : (GTC_CONFIG.sceneOrder[currentSceneIndex + 1] ?? "name");
     jumpToScene(target);
-  };
+  }, [currentSceneIndex, jumpToScene, pendingStage]);
 
   const goBack = () => {
     if (pendingStage === "entering") {
@@ -372,7 +407,7 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
   };
 
   const goNext = () => {
-    if (transitionPhase !== "idle") return;
+    if (transitionPhase !== "idle" || pendingStage !== null) return;
     const validation = validateScene(scene, form);
     if (!validation.valid) {
       setErrorMessage(validation.message ?? "Please complete this step to continue.");
@@ -385,11 +420,13 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
     const interlude: InterludeId | undefined =
       scene === "name"
         ? "interlude-crown"
-        : scene === "contact-city"
-          ? "interlude-craft"
-          : scene === "privacy"
-            ? "interlude-rotor"
-            : undefined;
+        : scene === "about-age"
+          ? "interlude-copy"
+          : scene === "contact-city"
+            ? "interlude-craft"
+            : scene === "privacy"
+              ? "interlude-rotor"
+              : undefined;
 
     transitionForwardTo(nextScene, { interlude });
   };
@@ -650,6 +687,7 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
   const handleReset = () => {
     clearTransitionTimers();
     clearOpaqueBookingRecovery();
+    setHasPlayedEntryTitle(false);
     setPendingStage(null);
     setTransitionPhase("idle");
     setErrorMessage(null);
@@ -662,6 +700,9 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
     pendingStage && pendingStage in VIDEO_INTERLUDES
       ? VIDEO_INTERLUDES[pendingStage as InterludeId]
       : null;
+  const isTitleOverlayActive = Boolean(
+    transitionPhase === "shifting" && activeInterlude
+  );
   const activeGlimpse =
     activeInterlude || transitionPhase === "shifting"
       ? null
@@ -674,6 +715,17 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
 
   return (
     <MotionConfig reducedMotion={reducedMotion ? "always" : "user"}>
+      {isTitleOverlayActive && activeInterlude ? (
+        <CinematicTitleOverlay
+          config={activeInterlude}
+          visitorName={displayName}
+          soundEnabled={soundEnabled}
+          reducedMotion={reducedMotion}
+          onToggleSound={() => setSoundEnabled((s) => !s)}
+          onComplete={handleSkipTransition}
+        />
+      ) : null}
+
       <ExperienceShell
         currentStep={progressStepIndex + 1}
         totalSteps={PROGRESS_SCENES.length}
@@ -681,15 +733,18 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
         reducedMotion={reducedMotion}
         isOsMotionDefault={isOsMotionDefault}
         isInputFocused={isInputFocused || checkoutModalOpen || isProcessingCheckout}
+        inertBackground={isTitleOverlayActive}
         onInputFocusChange={setIsInputFocused}
         onToggleReducedMotion={handleToggleReducedMotion}
         onBrandClick={() => {
-          if (!isProcessingCheckout) jumpToScene("opening");
+          if (!isProcessingCheckout && !isTitleOverlayActive) {
+            jumpToScene("opening");
+          }
         }}
         stageSlot={
           <GujaratStage
             phase={activeStagePhase}
-            freezeVideo={checkoutModalOpen}
+            freezeVideo={checkoutModalOpen || isTitleOverlayActive}
             reducedMotion={reducedMotion}
           />
         }
@@ -704,14 +759,7 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
           ) : undefined
         }
       >
-        {transitionPhase === "shifting" && activeInterlude ? (
-          <VideoInterludeOverlay
-            interlude={activeInterlude}
-            visitorName={displayName}
-            reducedMotion={reducedMotion}
-            onSkip={handleSkipTransition}
-          />
-        ) : transitionPhase === "shifting" ? (
+        {transitionPhase === "shifting" && !activeInterlude ? (
           <div className="flex min-h-36 flex-col items-start justify-end space-y-4">
             <button
               type="button"
@@ -734,7 +782,7 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
               href="/"
               onClick={(e) => {
                 e.preventDefault();
-                handleBegin();
+                handleEnterSilently();
               }}
               aria-label="GTC — Begin pre-booking"
               className="inline-flex w-fit items-center rounded-xl border border-[rgba(199,166,123,0.34)] bg-[rgba(11,14,24,0.62)] px-3 py-2 backdrop-blur-sm transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c7a67b]"
@@ -754,7 +802,7 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
               id="scene-opening-title"
               eyebrow="Gujarat Time Watch Company"
               headline={<>A new chapter <em>in time.</em></>}
-              subheadline="Forget Swiss. Stop wearing copy watches — experience real luxury and craftsmanship from Gujarat."
+              subheadline="An immersive Gujarat pre-booking experience. Enter with sound for the full opening cue or continue silently."
               reducedMotion={reducedMotion}
               arrivalZoom
             />
@@ -785,8 +833,8 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
                 ) : null}
                 <div className="relative">
                   <ContinueButton
-                    label="Begin your reservation"
-                    onClick={handleBegin}
+                    label="Enter with sound"
+                    onClick={handleEnterWithSound}
                     reducedMotion={reducedMotion}
                   />
                 </div>
@@ -794,9 +842,18 @@ export function ReservationJourney({ availableGlimpses }: { availableGlimpses: s
 
               <button
                 type="button"
+                onClick={handleEnterSilently}
+                data-testid="enter-silently-button"
+                className="inline-flex min-h-12 items-center rounded-lg border border-[rgba(244,241,234,0.28)] bg-[rgba(11,14,24,0.65)] px-5 py-3 text-sm font-medium text-[#f4f1ea] backdrop-blur-sm transition-colors hover:border-[#c7a67b]"
+              >
+                Enter silently
+              </button>
+
+              <button
+                type="button"
                 onClick={() => jumpToScene("name")}
                 data-testid="skip-opening-video"
-                className="inline-flex min-h-12 items-center rounded-lg border border-[rgba(244,241,234,0.22)] bg-[rgba(11,14,24,0.55)] px-4 py-2 text-xs font-medium text-[#e2ded6] backdrop-blur-sm transition-colors hover:border-[#c7a67b] hover:text-[#f4f1ea]"
+                className="inline-flex min-h-12 items-center rounded-lg px-3 py-2 text-xs font-medium text-[#c2beb6] underline underline-offset-4 transition-colors hover:text-[#f4f1ea]"
               >
                 Skip intro
               </button>

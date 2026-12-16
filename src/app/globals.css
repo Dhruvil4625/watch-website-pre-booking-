@@ -71,6 +71,11 @@ body {
   margin-block: -0.14em;
 }
 
+.cinematic-viewport {
+  height: 100vh;
+  height: 100dvh;
+}
+
 .arrival-zoom-out {
   display: inline-block;
   transform-origin: left center;
