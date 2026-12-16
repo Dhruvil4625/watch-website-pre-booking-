@@ -18,10 +18,12 @@ import {
 
 export interface CinematicTitleConfig {
   id: string;
-  /** Primary warm-ivory text segment (e.g. "Discover Your") */
+  /** Primary segment ("Discover Your" in wave mode; Part 1 hero "Time" in hero-shift mode) */
   primaryText: string;
-  /** Italic champagne-gold accent segment (e.g. "Time") */
+  /** Secondary/accent segment ("Time" in wave mode; Part 2 "From Gujarat Time Company." in hero-shift mode) */
   accentText: string;
+  /** Reveal style: continuous single-phrase wave, or two-act full-screen hero -> shift left */
+  revealMode?: "wave" | "hero-shift";
   /** Audio cue URL (played from t=0 if sound is enabled) */
   audioUrl?: string;
   /** Total timeline duration in seconds (default exact 5.20s synchronized sequence) */
@@ -52,66 +54,96 @@ function segmentGraphemes(text: string): string[] {
   return Array.from(text);
 }
 
-function buildSegmentedLines(primaryRaw: string, accentRaw: string) {
-  let visibleCounter = 0;
+function tokenizeSegment(
+  raw: string,
+  isAccent: boolean,
+  counter: { value: number }
+): WordToken[] {
+  return raw
+    .split(/(\s+)/)
+    .filter((p) => p.length > 0)
+    .map((part) => {
+      if (/^\s+$/.test(part)) {
+        return { text: part, isAccent, isSpace: true, graphemes: [] };
+      }
+      const chars = segmentGraphemes(part).map((char) => ({
+        char,
+        visibleIndex: counter.value++,
+      }));
+      return { text: part, isAccent, isSpace: false, graphemes: chars };
+    });
+}
 
-  const tokenize = (raw: string, isAccent: boolean): WordToken[] => {
-    const parts = raw.split(/(\s+)/);
-    return parts
-      .filter((p) => p.length > 0)
-      .map((part) => {
-        if (/^\s+$/.test(part)) {
-          return { text: part, isAccent, isSpace: true, graphemes: [] };
-        }
-        const chars = segmentGraphemes(part).map((char) => ({
-          char,
-          visibleIndex: visibleCounter++,
-        }));
-        return { text: part, isAccent, isSpace: false, graphemes: chars };
-      });
-  };
+function splitCompanionMobileLines(text: string): [string, string] {
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (words.length <= 1) return [text.trim(), ""];
+  if (words.length === 4 && words[3].toLowerCase().startsWith("company")) {
+    return [words.slice(0, 3).join(" "), words[3]];
+  }
+  const mid = Math.ceil(words.length / 2);
+  return [words.slice(0, mid).join(" "), words.slice(mid).join(" ")];
+}
 
-  // Portrait mobile splits cleanly before accentText (or cleanly on the 2-part phrase)
-  // For "Discover Your" + "Time", portrait puts "Discover" above "Your Time" as directed.
+function buildSegmentedTokens(primaryRaw: string, accentRaw: string) {
+  const desktopCounter = { value: 0 };
   const desktopTokens = [
-    ...tokenize(primaryRaw, false),
-    ...(primaryRaw && accentRaw ? [{ text: " ", isAccent: false, isSpace: true, graphemes: [] }] : []),
-    ...tokenize(accentRaw, true),
+    ...tokenizeSegment(primaryRaw, false, desktopCounter),
+    ...(primaryRaw && accentRaw
+      ? [{ text: " ", isAccent: false, isSpace: true, graphemes: [] }]
+      : []),
+    ...tokenizeSegment(accentRaw, true, desktopCounter),
   ];
 
-  // Build portrait two-line layout preserving exact visible indices
+  // Wave-mode portrait stacking ("Discover" / "Your Time")
   const primaryWords = primaryRaw.trim().split(/\s+/).filter(Boolean);
-  const portraitFirstWord = primaryWords.length > 1 && primaryRaw === "Discover Your" ? "Discover" : primaryRaw;
+  const portraitFirstWord =
+    primaryWords.length > 1 && primaryRaw === "Discover Your"
+      ? "Discover"
+      : primaryRaw;
   const portraitSecondPrefix =
     primaryWords.length > 1 && primaryRaw === "Discover Your" ? "Your " : "";
 
-  let mobileCounter = 0;
-  const tokenizeMobile = (raw: string, isAccent: boolean): WordToken[] =>
-    raw
-      .split(/(\s+)/)
-      .filter((p) => p.length > 0)
-      .map((part) => {
-        if (/^\s+$/.test(part)) {
-          return { text: part, isAccent, isSpace: true, graphemes: [] };
-        }
-        const chars = segmentGraphemes(part).map((char) => ({
-          char,
-          visibleIndex: mobileCounter++,
-        }));
-        return { text: part, isAccent, isSpace: false, graphemes: chars };
-      });
-
-  const mobileLine1 = tokenizeMobile(portraitFirstWord, false);
+  const mobileCounter = { value: 0 };
+  const mobileLine1 = tokenizeSegment(portraitFirstWord, false, mobileCounter);
   const mobileLine2 = [
-    ...tokenizeMobile(portraitSecondPrefix, false),
-    ...tokenizeMobile(accentRaw, true),
+    ...tokenizeSegment(portraitSecondPrefix, false, mobileCounter),
+    ...tokenizeSegment(accentRaw, true, mobileCounter),
   ];
+
+  // Hero-shift mode tokens keep Part 1 and Part 2 indices independent per act
+  const heroCounter = { value: 0 };
+  const heroTokens = tokenizeSegment(primaryRaw, true, heroCounter);
+
+  const companionDesktopCounter = { value: 0 };
+  const companionDesktopTokens = tokenizeSegment(
+    accentRaw,
+    false,
+    companionDesktopCounter
+  );
+
+  const [compLine1Text, compLine2Text] = splitCompanionMobileLines(accentRaw);
+  const companionMobileCounter = { value: 0 };
+  const companionMobileLine1 = tokenizeSegment(
+    compLine1Text,
+    false,
+    companionMobileCounter
+  );
+  const companionMobileLine2 = tokenizeSegment(
+    compLine2Text,
+    false,
+    companionMobileCounter
+  );
 
   return {
     desktopTokens,
     mobileLine1,
     mobileLine2,
-    totalVisible: visibleCounter,
+    heroTokens,
+    companionDesktopTokens,
+    companionMobileLine1,
+    companionMobileLine2,
+    compLine1Text,
+    compLine2Text,
   };
 }
 
@@ -121,6 +153,62 @@ function isLowPowerDevice(): boolean {
   const conn = (navigator as Navigator & { connection?: { saveData?: boolean } })
     .connection;
   return cores <= 4 || Boolean(conn?.saveData);
+}
+
+function applyLetterWaveToTimeline(
+  tl: gsap.core.Timeline,
+  glyphs: HTMLSpanElement[],
+  waveStart: number,
+  waveSpan: number,
+  letterDur: number,
+  useBlur: boolean,
+  singleFallbackSec: number,
+  startY = "0.51em",
+  startRotateY = -67
+) {
+  const N = glyphs.length;
+  const opacityDur = letterDur * 0.75;
+
+  glyphs.forEach((el, idx) => {
+    const startSec =
+      N > 1 ? waveStart + (waveSpan * idx) / (N - 1) : singleFallbackSec;
+
+    gsap.set(el, {
+      opacity: 0,
+      y: startY,
+      rotationY: startRotateY,
+      scale: 0.80,
+      filter: useBlur ? "blur(4px)" : "none",
+      textShadow: "0 0 18px rgba(244, 203, 130, 0.46)",
+      transformPerspective: 1000,
+      transformOrigin: "50% 62%",
+    });
+
+    tl.to(
+      el,
+      {
+        y: 0,
+        rotationY: 0,
+        scale: 1,
+        filter: "blur(0px)",
+        textShadow: "0 0 0px rgba(244, 203, 130, 0)",
+        duration: letterDur,
+        ease: "power1.out",
+      },
+      startSec
+    );
+    tl.set(el, { filter: "none" }, startSec + letterDur);
+
+    tl.to(
+      el,
+      {
+        opacity: 1,
+        duration: opacityDur,
+        ease: "power1.out",
+      },
+      startSec
+    );
+  });
 }
 
 export function CinematicTitleOverlay({
@@ -137,6 +225,9 @@ export function CinematicTitleOverlay({
     () => false
   );
 
+  const revealMode = config.revealMode ?? "wave";
+  const isHeroShift = revealMode === "hero-shift";
+
   const safeName = (visitorName || "Guest").trim();
   const primaryText = config.primaryText.replace("{name}", safeName);
   const accentText = config.accentText.replace("{name}", safeName);
@@ -145,8 +236,8 @@ export function CinematicTitleOverlay({
   const totalDuration = config.durationSeconds ?? 5.2;
   const timeScale = totalDuration / 5.2;
 
-  const { desktopTokens, mobileLine1, mobileLine2 } = useMemo(
-    () => buildSegmentedLines(primaryText, accentText),
+  const tokens = useMemo(
+    () => buildSegmentedTokens(primaryText, accentText),
     [primaryText, accentText]
   );
 
@@ -158,6 +249,9 @@ export function CinematicTitleOverlay({
 
   const scrimRef = useRef<HTMLDivElement>(null);
   const phraseRef = useRef<HTMLDivElement>(null);
+  const heroPartRef = useRef<HTMLSpanElement>(null);
+  const heroDividerRef = useRef<HTMLSpanElement>(null);
+  const companionPartRef = useRef<HTMLDivElement>(null);
   const lineMeasureRef = useRef<HTMLDivElement>(null);
   const line2MeasureRef = useRef<HTMLDivElement>(null);
   const completedRef = useRef(false);
@@ -188,12 +282,10 @@ export function CinematicTitleOverlay({
     finishOnce();
   }, [finishOnce]);
 
-  // Sync mute state cleanly to active audio clock without restarting visuals
   useEffect(() => {
     clockRef.current?.setMuted(!soundEnabled);
   }, [soundEnabled]);
 
-  // Escape key & focus cleanup
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -205,7 +297,6 @@ export function CinematicTitleOverlay({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [handleSkip]);
 
-  // Measure typography once fonts are ready and run synchronized 5.2s GSAP sequence
   useEffect(() => {
     if (!isClient) return;
     abortedRef.current = false;
@@ -220,7 +311,6 @@ export function CinematicTitleOverlay({
       const portrait = vw < 640;
       setIsPortrait(portrait);
 
-      // Wait briefly for Cormorant Garamond before measuring widths
       if (document.fonts?.ready) {
         await Promise.race([
           document.fonts.ready,
@@ -229,9 +319,21 @@ export function CinematicTitleOverlay({
       }
       if (abortedRef.current) return;
 
-      // Compute clean non-wrapping font size before starting animation so nothing jumps
-      let computedSize = portrait ? vw * 0.135 : vw * 0.104;
-      const maxTargetW = portrait ? vw * 0.88 : vw * 0.80;
+      let computedSize = isHeroShift
+        ? portrait
+          ? vw * 0.088
+          : vw * 0.056
+        : portrait
+          ? vw * 0.135
+          : vw * 0.104;
+
+      const maxTargetW = isHeroShift
+        ? portrait
+          ? vw * 0.88
+          : vw * 0.82
+        : portrait
+          ? vw * 0.88
+          : vw * 0.80;
 
       const measureEl = lineMeasureRef.current;
       const measureEl2 = line2MeasureRef.current;
@@ -240,33 +342,80 @@ export function CinematicTitleOverlay({
         if (measureEl2) measureEl2.style.fontSize = `${computedSize}px`;
 
         const w1 = measureEl.getBoundingClientRect().width;
-        const w2 = portrait && measureEl2 ? measureEl2.getBoundingClientRect().width : 0;
+        const w2 =
+          !isHeroShift && portrait && measureEl2
+            ? measureEl2.getBoundingClientRect().width
+            : 0;
         const maxW = Math.max(w1, w2);
         if (maxW > maxTargetW && maxW > 0) {
           computedSize = Math.floor(computedSize * (maxTargetW / maxW));
         }
-        // Keep vertical budget safe on short landscape viewports
+
+        const heightLines = isHeroShift ? (portrait ? 2.1 : 1.25) : portrait ? 2.15 : 1.2;
         const maxHeightPx = portrait ? vh * 0.32 : vh * 0.45;
-        if (computedSize * (portrait ? 2.15 : 1.2) > maxHeightPx) {
-          computedSize = Math.floor(maxHeightPx / (portrait ? 2.15 : 1.2));
+        if (computedSize * heightLines > maxHeightPx) {
+          computedSize = Math.floor(maxHeightPx / heightLines);
         }
       }
 
-      setFontSizePx(Math.max(24, Math.round(computedSize)));
-      await new Promise<void>((res) => requestAnimationFrame(() => res()));
+      const finalPx = Math.max(isHeroShift ? 18 : 24, Math.round(computedSize));
+      setFontSizePx(finalPx);
+      if (phraseRef.current) {
+        phraseRef.current.style.fontSize = `${finalPx}px`;
+      }
+
+      const heroWordEls = Array.from(
+        heroPartRef.current?.querySelectorAll<HTMLSpanElement>(":scope > span") ?? []
+      );
+
+      // Reset inline transforms on settled hero-shift containers before reading live final box
+      if (heroPartRef.current) {
+        gsap.set(heroPartRef.current, { clearProps: "transform,opacity,letterSpacing" });
+      }
+      if (heroWordEls.length > 0) {
+        gsap.set(heroWordEls, { clearProps: "columnGap" });
+      }
+      if (heroDividerRef.current) {
+        gsap.set(heroDividerRef.current, { clearProps: "transform,opacity" });
+      }
+      if (companionPartRef.current) {
+        gsap.set(companionPartRef.current, { clearProps: "transform,opacity" });
+      }
+
+      await new Promise<void>((res) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => res()))
+      );
       if (abortedRef.current) return;
 
-      setReadyToShow(true);
-
-      // Reduced motion: display settled full title immediately without wave/blur, allow prompt advance
-      const glyphs = Array.from(
+      const allGlyphs = Array.from(
         phraseRef.current?.querySelectorAll<HTMLSpanElement>("[data-gtc-glyph]") ?? []
+      );
+      const heroGlyphs = Array.from(
+        phraseRef.current?.querySelectorAll<HTMLSpanElement>(
+          '[data-gtc-part="hero"] [data-gtc-glyph]'
+        ) ?? []
+      );
+      const companionGlyphs = Array.from(
+        phraseRef.current?.querySelectorAll<HTMLSpanElement>(
+          '[data-gtc-part="companion"] [data-gtc-glyph]'
+        ) ?? []
       );
 
       if (reducedMotion) {
         if (scrimRef.current) gsap.set(scrimRef.current, { opacity: 1 });
         if (phraseRef.current) gsap.set(phraseRef.current, { opacity: 1 });
-        for (const el of glyphs) {
+        if (heroPartRef.current) {
+          gsap.set(heroPartRef.current, {
+            x: 0,
+            y: 0,
+            scale: 1,
+            letterSpacing: "0.01em",
+            opacity: 1,
+          });
+        }
+        if (heroDividerRef.current) gsap.set(heroDividerRef.current, { opacity: 1, scaleY: 1 });
+        if (companionPartRef.current) gsap.set(companionPartRef.current, { opacity: 1 });
+        for (const el of allGlyphs) {
           gsap.set(el, {
             opacity: 1,
             y: 0,
@@ -276,6 +425,7 @@ export function CinematicTitleOverlay({
             textShadow: "none",
           });
         }
+        setReadyToShow(true);
         reducedTimer = setTimeout(() => {
           finishOnce();
         }, 1600);
@@ -283,18 +433,9 @@ export function CinematicTitleOverlay({
       }
 
       const useBlur = !isLowPowerDevice();
-      const tScrimInEnd = 0.40 * timeScale;
-      const tWaveStart = 0.40 * timeScale;
-      const tWaveSpan = 1.20 * timeScale;
-      const tLetterDur = 0.80 * timeScale;
-      const tLetterOpacityDur = tLetterDur * 0.75; // Full opacity by 75% of letter motion
-      const tDissolveStart = 4.10 * timeScale;
-      const tDissolveDur = 0.70 * timeScale;
-      const tScrimOutStart = 4.64 * timeScale;
-      const tScrimOutDur = 0.56 * timeScale;
-
       tl = gsap.timeline({ paused: true });
 
+      const tScrimInEnd = 0.40 * timeScale;
       if (scrimRef.current) {
         tl.fromTo(
           scrimRef.current,
@@ -304,73 +445,167 @@ export function CinematicTitleOverlay({
         );
       }
 
-      const N = glyphs.length;
+      if (isHeroShift && heroPartRef.current) {
+        // Compute exact translation & scale from Part 1's final left slot to full-screen center
+        const r1 = heroPartRef.current.getBoundingClientRect();
+        const heroTargetW = portrait ? vw * 0.70 : vw * 0.54;
+        const maxScaleW = r1.width > 0 ? heroTargetW / r1.width : 2.6;
+        const maxScaleH = r1.height > 0 ? (vh * 0.40) / r1.height : 2.6;
+        const heroScale = Math.max(1.75, Math.min(4.2, maxScaleW, maxScaleH));
+        const heroX = vw / 2 - (r1.left + r1.width / 2);
+        const heroY = vh / 2 - (r1.top + r1.height / 2);
 
-      glyphs.forEach((el, idx) => {
-        const startSec =
-          N > 1 ? tWaveStart + (tWaveSpan * idx) / (N - 1) : 1.60 * timeScale;
-
-        gsap.set(el, {
-          opacity: 0,
-          y: "0.51em",
-          rotationY: -67,
-          scale: 0.80,
-          filter: useBlur ? "blur(4px)" : "none",
-          textShadow: "0 0 18px rgba(244, 203, 130, 0.46)",
-          transformPerspective: 1000,
-          transformOrigin: "50% 62%",
+        // Act I starting posture: "Time" alone centered, large & slightly expanded, companion invisible
+        gsap.set(heroPartRef.current, {
+          x: heroX,
+          y: heroY,
+          scale: heroScale,
+          transformOrigin: "50% 50%",
         });
+        if (heroWordEls.length > 0) {
+          gsap.set(heroWordEls, { columnGap: "0.09em" });
+        }
 
-        // Rise, turn, focus, and clear leading highlight
-        tl!.to(
-          el,
+        if (heroDividerRef.current) {
+          gsap.set(heroDividerRef.current, {
+            opacity: 0,
+            scaleY: 0.25,
+            transformOrigin: "50% 50%",
+          });
+        }
+        if (companionPartRef.current) {
+          gsap.set(companionPartRef.current, { opacity: 1 });
+        }
+
+        // 0.30-1.26s: Act I — "Time" letters emerge center screen while Part 2 stays invisible
+        applyLetterWaveToTimeline(
+          tl,
+          heroGlyphs,
+          0.30 * timeScale,
+          0.50 * timeScale,
+          0.46 * timeScale,
+          useBlur,
+          0.55 * timeScale,
+          "0.42em",
+          -56
+        );
+
+        // 1.95-2.60s: Gradually narrow, shrink down, and shift smoothly to the left side
+        tl.to(
+          heroPartRef.current,
           {
+            x: 0,
             y: 0,
-            rotationY: 0,
             scale: 1,
-            filter: "blur(0px)",
-            textShadow: "0 0 0px rgba(244, 203, 130, 0)",
-            duration: tLetterDur,
-            ease: "power1.out",
+            duration: 0.65 * timeScale,
+            ease: "power3.inOut",
           },
-          startSec
+          1.95 * timeScale
         );
-        tl!.set(el, { filter: "none" }, startSec + tLetterDur);
+        if (heroWordEls.length > 0) {
+          tl.to(
+            heroWordEls,
+            {
+              columnGap: "0em",
+              duration: 0.65 * timeScale,
+              ease: "power3.inOut",
+            },
+            1.95 * timeScale
+          );
+        }
 
-        tl!.to(
-          el,
-          {
-            opacity: 1,
-            duration: tLetterOpacityDur,
-            ease: "power1.out",
-          },
-          startSec
-        );
-      });
+        // Subtle gold vertical rule blooms right as Part 1 settles left across the 2.40s chime
+        if (heroDividerRef.current) {
+          tl.to(
+            heroDividerRef.current,
+            {
+              opacity: 1,
+              scaleY: 1,
+              duration: 0.38 * timeScale,
+              ease: "power2.out",
+            },
+            2.38 * timeScale
+          );
+        }
 
-      if (phraseRef.current) {
-        tl.to(
-          phraseRef.current,
-          {
-            opacity: 0,
-            duration: tDissolveDur,
-            ease: "power1.inOut",
-          },
-          tDissolveStart
+        // 2.45-3.45s: Act II — "From Gujarat Time Company." arrives cleanly on the right
+        applyLetterWaveToTimeline(
+          tl,
+          companionGlyphs,
+          2.45 * timeScale,
+          0.62 * timeScale,
+          0.42 * timeScale,
+          useBlur,
+          2.60 * timeScale,
+          "0.45em",
+          -62
         );
+
+        // 4.35-4.85s: Smooth complete phrase dissolve
+        if (phraseRef.current) {
+          tl.to(
+            phraseRef.current,
+            {
+              opacity: 0,
+              duration: 0.50 * timeScale,
+              ease: "power1.inOut",
+            },
+            4.35 * timeScale
+          );
+        }
+
+        // 4.70-5.20s: Scrim fades out cleanly
+        if (scrimRef.current) {
+          tl.to(
+            scrimRef.current,
+            {
+              opacity: 0,
+              duration: 0.50 * timeScale,
+              ease: "power1.out",
+            },
+            4.70 * timeScale
+          );
+        }
+      } else {
+        // Unified single-wave chapter reveals
+        applyLetterWaveToTimeline(
+          tl,
+          allGlyphs,
+          0.40 * timeScale,
+          1.20 * timeScale,
+          0.80 * timeScale,
+          useBlur,
+          1.60 * timeScale
+        );
+
+        if (phraseRef.current) {
+          tl.to(
+            phraseRef.current,
+            {
+              opacity: 0,
+              duration: 0.70 * timeScale,
+              ease: "power1.inOut",
+            },
+            4.10 * timeScale
+          );
+        }
+
+        if (scrimRef.current) {
+          tl.to(
+            scrimRef.current,
+            {
+              opacity: 0,
+              duration: 0.56 * timeScale,
+              ease: "power1.out",
+            },
+            4.64 * timeScale
+          );
+        }
       }
 
-      if (scrimRef.current) {
-        tl.to(
-          scrimRef.current,
-          {
-            opacity: 0,
-            duration: tScrimOutDur,
-            ease: "power1.out",
-          },
-          tScrimOutStart
-        );
-      }
+      // Evaluate timeline at t=0 BEFORE lifting visibility so glyphs start at opacity 0
+      tl.time(0);
+      setReadyToShow(true);
 
       const clock = await startSynchronizedTitleClock({
         audioUrl: config.audioUrl,
@@ -408,6 +643,7 @@ export function CinematicTitleOverlay({
     };
   }, [
     isClient,
+    isHeroShift,
     config.id,
     config.audioUrl,
     reducedMotion,
@@ -418,8 +654,8 @@ export function CinematicTitleOverlay({
 
   if (!isClient) return null;
 
-  const renderTokens = (tokens: WordToken[]) =>
-    tokens.map((token, tIdx) => {
+  const renderTokens = (tokenList: WordToken[]) =>
+    tokenList.map((token, tIdx) => {
       if (token.isSpace) {
         return (
           <span key={`sp-${tIdx}`} className="inline-block w-[0.26em]">
@@ -454,6 +690,7 @@ export function CinematicTitleOverlay({
       aria-label={fullAccessibleTitle}
       data-testid="cinematic-title-overlay"
       data-title-id={config.id}
+      data-reveal-mode={revealMode}
       style={{
         paddingTop: "max(1rem, env(safe-area-inset-top))",
         paddingRight: "max(1rem, env(safe-area-inset-right))",
@@ -521,8 +758,16 @@ export function CinematicTitleOverlay({
             whiteSpace: "nowrap",
           }}
         >
-          {isPortrait ? (
-            mobileLine1.map((t) => t.text).join("")
+          {isHeroShift ? (
+            <span className="inline-flex items-center whitespace-nowrap">
+              <span className="italic" style={{ fontSize: "1.12em" }}>
+                {primaryText}
+              </span>
+              <span className="mx-[0.42em] inline-block w-[1px] sm:mx-[0.55em]" />
+              <span>{isPortrait ? tokens.compLine1Text : accentText}</span>
+            </span>
+          ) : isPortrait ? (
+            tokens.mobileLine1.map((t) => t.text).join("")
           ) : (
             <>
               <span>{primaryText}</span>
@@ -531,7 +776,7 @@ export function CinematicTitleOverlay({
             </>
           )}
         </div>
-        {isPortrait ? (
+        {!isHeroShift && isPortrait ? (
           <div
             ref={line2MeasureRef}
             style={{
@@ -542,7 +787,7 @@ export function CinematicTitleOverlay({
               whiteSpace: "nowrap",
             }}
           >
-            {mobileLine2.map((t) => t.text).join("")}
+            {tokens.mobileLine2.map((t) => t.text).join("")}
           </div>
         ) : null}
       </div>
@@ -557,24 +802,66 @@ export function CinematicTitleOverlay({
           letterSpacing: "0.01em",
           fontKerning: "normal",
           fontSize: `${fontSizePx}px`,
-          lineHeight: 1.03,
+          lineHeight: 1.05,
           perspective: "1000px",
           visibility: readyToShow ? "visible" : "hidden",
         }}
         className="relative z-10 flex max-w-full flex-col items-center justify-center text-center"
       >
-        {isPortrait ? (
+        {isHeroShift ? (
+          <div className="flex flex-nowrap items-center justify-center whitespace-nowrap">
+            <span
+              ref={heroPartRef}
+              data-gtc-part="hero"
+              className="inline-flex shrink-0 items-baseline whitespace-nowrap text-[1.12em] will-change-transform"
+            >
+              {renderTokens(tokens.heroTokens)}
+            </span>
+
+            <span
+              ref={heroDividerRef}
+              data-gtc-part="divider"
+              aria-hidden="true"
+              className="mx-[0.42em] inline-block h-[1.12em] w-[1px] shrink-0 self-center bg-gradient-to-b from-transparent via-[rgba(244,203,130,0.62)] to-transparent sm:mx-[0.55em]"
+            />
+
+            <div
+              ref={companionPartRef}
+              data-gtc-part="companion"
+              className={
+                isPortrait
+                  ? "flex flex-col items-start text-left"
+                  : "flex flex-nowrap items-baseline whitespace-nowrap"
+              }
+            >
+              {isPortrait ? (
+                <>
+                  <div className="flex flex-nowrap items-baseline whitespace-nowrap">
+                    {renderTokens(tokens.companionMobileLine1)}
+                  </div>
+                  {tokens.companionMobileLine2.length > 0 ? (
+                    <div className="flex flex-nowrap items-baseline whitespace-nowrap">
+                      {renderTokens(tokens.companionMobileLine2)}
+                    </div>
+                  ) : null}
+                </>
+              ) : (
+                renderTokens(tokens.companionDesktopTokens)
+              )}
+            </div>
+          </div>
+        ) : isPortrait ? (
           <>
             <div className="flex flex-nowrap items-baseline justify-center whitespace-nowrap">
-              {renderTokens(mobileLine1)}
+              {renderTokens(tokens.mobileLine1)}
             </div>
             <div className="flex flex-nowrap items-baseline justify-center whitespace-nowrap">
-              {renderTokens(mobileLine2)}
+              {renderTokens(tokens.mobileLine2)}
             </div>
           </>
         ) : (
           <div className="flex flex-nowrap items-baseline justify-center whitespace-nowrap">
-            {renderTokens(desktopTokens)}
+            {renderTokens(tokens.desktopTokens)}
           </div>
         )}
       </div>

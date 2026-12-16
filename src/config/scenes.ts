@@ -24,10 +24,12 @@ export interface VideoInterludeConfig {
   id: InterludeId;
   targetScene: SceneId;
   videoSrc: string;
-  /** Synchronized title text (warm ivory) */
+  /** Synchronized title text (warm ivory, or Part 1 hero in hero-shift mode) */
   primaryText: string;
-  /** Synchronized accent word/phrase (italic champagne gold) */
+  /** Synchronized accent/companion text (italic champagne gold, or Part 2 in hero-shift mode) */
   accentText: string;
+  /** Choreography mode: unified letter wave or two-part full-screen hero -> shift left */
+  revealMode?: "wave" | "hero-shift";
   /** Audio cue path (played from t=0 if sound enabled) */
   audioUrl?: string;
   /** Total synchronized sequence duration in seconds (5.20s matches GTC-Title.mp3) */
@@ -117,8 +119,9 @@ export const VIDEO_INTERLUDES: Record<InterludeId, VideoInterludeConfig> = {
     id: "entering",
     targetScene: "name",
     videoSrc: VIDEO_ASSETS.review,
-    primaryText: "Discover Your",
-    accentText: "Time",
+    primaryText: "Time",
+    accentText: "From Gujarat Time Company.",
+    revealMode: "hero-shift",
     audioUrl: TITLE_AUDIO_URL,
     durationSeconds: 5.2,
   },
