@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createBookingRecord } from "@/server/bookingService";
+import { syncBookingCreatedToSupabase } from "@/server/supabaseService";
 import { bookingCreateSchema } from "@/lib/validation";
 import type { BookingCreateResponse, ReservationFormState } from "@/types/reservation";
 
@@ -40,6 +41,7 @@ export async function POST(
     const { booking, bookingToken, offerSnapshot } = createBookingRecord(
       parsed.data
     );
+    await syncBookingCreatedToSupabase(booking, offerSnapshot);
     return NextResponse.json(
       {
         ok: true,

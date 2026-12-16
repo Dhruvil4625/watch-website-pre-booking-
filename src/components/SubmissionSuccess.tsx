@@ -154,8 +154,8 @@ export function SubmissionSuccess({
             <dt className="text-xs text-[#8b8d9c]">Email confirmation</dt>
             <dd className="mt-0.5 text-xs text-[#c2beb6]">
               {reservation.notificationStatus === "SENT"
-                ? "Confirmation email sent"
-                : "Download PDF below (email transport not configured)"}
+                ? "Confirmation & shipment transcript emailed"
+                : "Download PDF below (email dispatch pending setup)"}
             </dd>
           </div>
         </dl>

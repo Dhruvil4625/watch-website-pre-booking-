@@ -12,6 +12,7 @@ import {
   sendBookingConfirmationNotification,
   type NotificationResult,
 } from "@/server/emailService";
+import { syncBookingPaymentStateToSupabase } from "@/server/supabaseService";
 
 export interface CaptureReconciliationResult {
   booking: StoredBookingRow;
@@ -111,6 +112,13 @@ export async function reconcilePaymentCaptured(params: {
   );
 
   const notification = await sendBookingConfirmationNotification(updatedBooking, doc);
+
+  await syncBookingPaymentStateToSupabase({
+    booking: updatedBooking,
+    razorpayPaymentId: params.razorpayPaymentId,
+    documentNumber: doc.document_number,
+    notificationStatus: notification.status,
+  });
 
   return {
     booking: updatedBooking,
@@ -294,8 +302,10 @@ export function reconcilePaymentRefunded(params: {
       `UPDATE bookings SET booking_status = 'REFUNDED', updated_at = ? WHERE id = ?`
     ).run(now, booking.id);
 
-    return db
+    const refunded = db
       .prepare("SELECT * FROM bookings WHERE id = ?")
       .get(booking.id) as unknown as StoredBookingRow;
+    void syncBookingPaymentStateToSupabase({ booking: refunded });
+    return refunded;
   });
 }
