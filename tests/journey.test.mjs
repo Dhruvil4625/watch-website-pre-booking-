@@ -59,7 +59,34 @@ const enter = (label, value) => fireEvent.change(q.getByLabelText(label), { targ
 const press = name => click(button(name));
 const check = name => click(q.getByRole("checkbox", { name }));
 
+test("a skipped portrait source does not hide a working desktop loop", async t => {
+  const { GujaratStage } = require("@/components/GujaratStage");
+  const root = createRoot(document.getElementById("root"));
+  t.after(() => root.unmount());
+  root.render(React.createElement(GujaratStage, {
+    scene: "opening", film: "temple", paused: false, reducedMotion: false,
+  }));
+  await waitFor(() => assert.ok(document.querySelector("video")));
+  const video = document.querySelector("video");
+  const [portrait, desktop] = video.querySelectorAll("source");
+  assert.ok(video.loop && video.muted && video.playsInline);
+  assert.equal(portrait.getAttribute("src"), "/videos/mobile/temple.mp4");
+  assert.equal(desktop.getAttribute("src"), "/videos/GTC-Review-Desktop.mp4");
+  fireEvent.error(portrait);
+  fireEvent.playing(video);
+  assert.equal(video.hidden, false);
+  assert.equal(video.style.opacity, "1");
+  fireEvent.error(portrait);
+  assert.equal(video.style.opacity, "1");
+  fireEvent.error(video);
+  assert.equal(video.style.opacity, "0");
+  fireEvent.playing(video);
+  assert.equal(video.hidden, false);
+  assert.equal(video.style.opacity, "1");
+});
+
 test("reduced motion and the launch route only collect opt-in email", async t => {
+  t.mock.property(process, "env", { ...process.env, NODE_ENV: "production" });
   const root = createRoot(document.getElementById("root"));
   t.after(() => root.unmount());
   const calls = [];
@@ -70,6 +97,7 @@ test("reduced motion and the launch route only collect opt-in email", async t =>
   };
   root.render(React.createElement(ReservationJourney));
   await waitFor(() => assert.ok(button("Notify me at launch")), { timeout: 5000 });
+  assert.equal(q.queryByRole("button", { name: "Preview all 5 steps" }), null);
   await press(/Click to reduce motion/);
   assert.equal(document.querySelector("video"), null);
   await press("Explore the details");
@@ -84,6 +112,49 @@ test("reduced motion and the launch route only collect opt-in email", async t =>
   assert.deepEqual(calls, [["/api/launch", { email: "sample@example.invalid", adult: true, consent: true }]]);
   await press("Back");
   await press(/Click to enable full motion/);
+});
+
+test("local preview walks all five steps without a gateway, signup or booking", async t => {
+  t.mock.property(process, "env", { ...process.env, NODE_ENV: "development" });
+  const root = createRoot(document.getElementById("root"));
+  t.after(() => root.unmount());
+  const requests = [];
+  globalThis.fetch = async url => {
+    requests.push(url);
+    return Response.json({ offer: { version: "a".repeat(64), checkoutEnabled: false } });
+  };
+  root.render(React.createElement(ReservationJourney));
+  await waitFor(() => assert.ok(button("Preview all 5 steps")), { timeout: 5000 });
+  await press("Notify me at launch");
+  assert.ok(q.getByText(/hasn’t opened yet/));
+  await press("Preview all 5 steps");
+  await press("Skip story");
+  const step = n => assert.equal(q.getByRole("progressbar").getAttribute("aria-valuenow"), String(n));
+  step(1);
+  assert.ok(q.getByText(/Sample prices and terms/));
+  await press("Start pre-booking");
+  step(2);
+  enter("First name", "Mira");
+  await click(q.getByRole("radio", { name: /18 or older/ }));
+  await press("Continue");
+  step(3);
+  enter("Email address", "mira@example.invalid");
+  enter("Phone number", "0000000000");
+  await press("Continue");
+  step(4);
+  enter("House, street and area", "12 Example Lane");
+  enter("City", "Surat");
+  enter("State or UT", "Gujarat");
+  enter("PIN code", "395007");
+  await press("Review pre-booking");
+  step(5);
+  await check(/I agree/);
+  await check(/I accept/);
+  assert.ok(button(/Test payment/).disabled);
+  fireEvent.submit(document.querySelector("form"));
+  await press("Exit preview");
+  assert.ok(button("Notify me at launch"));
+  assert.deepEqual(requests, ["/api/offer"]);
 });
 
 test("story skip, adult check, PIN focus, precise edits and price changes before payment", async t => {

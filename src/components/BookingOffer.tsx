@@ -21,15 +21,17 @@ export function Support({ offer }: { offer?: OfferSnapshot }) {
     : null;
 }
 
-export function BookingOffer({ offer }: { offer: OfferSnapshot }) {
+export function BookingOffer({ offer, preview = false }: { offer: OfferSnapshot; preview?: boolean }) {
   const due = offer.amountDueNowPaise;
   const full = offer.fullPricePaise;
-  if (!offer.checkoutEnabled || !due) return null;
+  if ((!offer.checkoutEnabled && !preview) || !due) return null;
   const deposit = offer.bookingType === "advance_deposit";
   const testMode = offer.paymentMode === "test";
   return (
     <section aria-label="Pre-booking offer" className="space-y-4 rounded-xl border border-[#c7a67b55] bg-[#090e1dcc] p-4 text-sm leading-relaxed text-[#e2ded6] backdrop-blur-md sm:p-5">
-      {offer.paymentMode === "test" && <p className="font-medium text-[#f3d5aa]">Test checkout · No real charge or reservation</p>}
+      {testMode && <p className="font-medium text-[#f3d5aa]">
+        {preview ? "Local preview · Sample prices and terms · No payment or reservation" : "Test checkout · No real charge or reservation"}
+      </p>}
       <p className="text-base">{approved(offer.productDescription) === "To be announced" ? "GTC Launch Edition" : offer.productDescription}</p>
       <p>{testMode ? "Sample booking for one watch." : deposit ? "Your deposit reserves one watch." : "Your payment covers one watch in full."} The full design will be revealed at launch.</p>
       <dl className="grid grid-cols-3 gap-2 border-y border-[#c7a67b44] py-3">

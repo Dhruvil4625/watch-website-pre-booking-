@@ -14,12 +14,13 @@ import { ExperienceShell } from "./ExperienceShell";
 import { GujaratStage } from "./GujaratStage";
 import { QuestionScene } from "./QuestionScene";
 import { SubmissionSuccess } from "./SubmissionSuccess";
+import { GTC_CONFIG } from "@/config/gtc";
 import { details, titles, TITLE_AUDIO_URL, type Detail } from "@/config/scenes";
 import { preloadTitleAudio, unlockTitleAudioContext } from "@/lib/title-audio";
 import { useMotionOverride, useOsReducedMotion, useReservationDraft } from "@/lib/client-stores";
 import { useCheckout } from "@/lib/use-booking";
 import { AGE_BRACKET_OPTIONS, formatInrFromPaise, validateFields, type FieldErrors } from "@/lib/validation";
-import type { ReservationFormState, SceneId } from "@/types/reservation";
+import type { OfferSnapshot, ReservationFormState, SceneId } from "@/types/reservation";
 
 const steps: SceneId[] = ["preview", "name", "contact", "billing-delivery", "summary"];
 type Question = "name" | "contact" | "billing-delivery";
@@ -39,6 +40,7 @@ export function ReservationJourney() {
   const reduced = motionOverride ?? osReduced;
   const [focused, setFocused] = useState(false);
   const [sound, setSound] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [mode, setMode] = useState<Mode>("direct");
   const [title, setTitle] = useState<keyof typeof titles | null>(null);
   const [detail, setDetail] = useState<Detail>(details[0]);
@@ -48,8 +50,23 @@ export function ReservationJourney() {
   const started = useRef(0);
   const alert = useRef<HTMLParagraphElement>(null);
   const checkout = useCheckout(updateDraft, () => track("payment_failed", scene, mode, started.current));
-  const { offer, ready, busy, notice, offline, restart } = checkout;
-  const enabled = !!offer?.checkoutEnabled && !offline;
+  const { offer: serverOffer, ready, busy, notice, offline, restart } = checkout;
+  const canPreview = process.env.NODE_ENV === "development" && ready && !offline &&
+    !!serverOffer && !serverOffer.checkoutEnabled && !form.bookingId;
+  const preview = canPreview && previewing;
+  // Only the display uses these values. The checkout hook keeps the original
+  // server offer, with checkout disabled, throughout a local walkthrough.
+  const offer: OfferSnapshot | undefined = preview ? {
+    ...serverOffer, paymentMode: "test", isTestSampleAmount: true, bookingType: "advance_deposit",
+    amountDueNowPaise: 100000, fullPricePaise: 500000, productDescription: "GTC Launch Edition",
+    remainingBalanceTerms: "Pay the remaining ₹4,000 before dispatch.",
+    deliveryEstimate: "6–8 weeks after the reveal, within India.",
+    refundCancellationPolicy: "Cancel before dispatch for a full refund.",
+    taxConfiguration: "Included in the total.", shippingConfiguration: "Standard delivery included.",
+    supportEmail: "support@example.invalid", legalMerchantName: GTC_CONFIG.brand.fullName,
+    merchantAddress: GTC_CONFIG.brand.location,
+  } : serverOffer;
+  const enabled = preview || (!!serverOffer?.checkoutEnabled && !offline);
   const reviewing = scene === "summary";
   const refunded = form.bookingStatus === "REFUNDED";
   const step = steps.indexOf(scene) + 1;
@@ -112,7 +129,7 @@ export function ReservationJourney() {
   }
 
   function submit() {
-    if (reviewing && !enabled) return;
+    if (reviewing && (previewing || !enabled)) return;
     const issues = validateFields(scene, form);
     setErrors(issues);
     if (Object.keys(issues).length) {
@@ -178,6 +195,7 @@ export function ReservationJourney() {
         {ready && !offline && <button type="button" className="journey-link" onClick={() => enter(false)}>
           {enabled ? "Go to pre-booking" : "Notify me at launch"}
         </button>}
+        {previewButton}
       </div>
       {!ready && <p role="status">Checking availability…</p>}
       {!reduced && mode !== "skipped" && <button type="button" aria-pressed={sound}
@@ -193,9 +211,9 @@ export function ReservationJourney() {
           className="min-h-11 flex-1 rounded-full px-2 transition-colors aria-pressed:bg-[#e6c595] aria-pressed:text-[#101623]">{item.name}</button>)}
       </div>
       {enabled && offer ? <>
-        <BookingOffer offer={offer} />
+        <BookingOffer offer={offer} preview={preview} />
         <ContinueButton label="Start pre-booking" onClick={() => go("name")} reducedMotion={reduced} />
-      </> : unavailable}
+      </> : <>{previewButton}{unavailable}</>}
       <div><BackButton onClick={back} reducedMotion={reduced} /></div>
     </>;
 
@@ -252,7 +270,7 @@ export function ReservationJourney() {
             {review("Delivery address", "billing-delivery", `${form.addressLine1}, ${form.city}, ${form.state} ${form.postalCode}, India`)}
           </div>
           {enabled && offer ? <>
-            <BookingOffer offer={offer} />
+            <BookingOffer offer={offer} preview={preview} />
             {restart ? <button type="button" className="journey-link" onClick={() => { checkout.reset(); go("summary", { bookingReference: "", bookingId: "", bookingToken: "", privacyConsent: false, termsAccepted: false }); }}>
               Start a fresh review
             </button> : <div className="space-y-2 text-sm leading-relaxed">
@@ -276,7 +294,7 @@ export function ReservationJourney() {
         <div className="flex flex-wrap items-center gap-3">
           {scene === "summary" ? (enabled && offer?.amountDueNowPaise && !restart ?
             <ContinueButton type="submit" label={`${offer.paymentMode === "test" ? "Test payment" : "Pay"} ${formatInrFromPaise(offer.amountDueNowPaise)}`}
-              loading={busy} reducedMotion={reduced} /> : null) :
+              disabled={previewing} loading={busy} reducedMotion={reduced} /> : null) :
             <ContinueButton type="submit" label={editing ? "Save changes" : scene === "billing-delivery" ? "Review pre-booking" : "Continue"}
               disabled={scene === "name" && form.ageBracket === "under-18"} reducedMotion={reduced} />}
           <BackButton label={editing ? "Cancel" : "Back"} onClick={back} reducedMotion={reduced} />
@@ -284,6 +302,13 @@ export function ReservationJourney() {
       </fieldset>
     </form>;
   }
+
+  const previewButton = canPreview && !previewing && (
+    <button type="button" className="journey-link" onClick={() => {
+      setPreviewing(true);
+      enter(true);
+    }}>Preview all 5 steps</button>
+  );
 
   return (
     <MotionConfig reducedMotion={reduced ? "always" : "never"}>
@@ -297,6 +322,18 @@ export function ReservationJourney() {
         }}
         stageSlot={<GujaratStage scene={scene} film={film} paused={focused || busy || !!title} reducedMotion={reduced} />}>
         <QuestionScene sceneKey={scene} labelledBy={heading} reducedMotion={reduced}>
+          {preview && !title && (
+            <div className="flex flex-wrap items-center gap-x-4 text-sm text-[#f3d5aa]">
+              <span>Local preview · Use sample details · Payments off</span>
+              <button type="button" className="journey-link" onClick={() => {
+                setPreviewing(false);
+                setEditing(null);
+                setMode("direct");
+                closingPlayed.current = false;
+                go("opening", GTC_CONFIG.initialFormState);
+              }}>Exit preview</button>
+            </div>
+          )}
           {!title && content()}
           {reviewing && !enabled && unavailable}
         </QuestionScene>

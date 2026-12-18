@@ -46,7 +46,11 @@ function Film({ film, paused }: Pick<StageProps, "film" | "paused">) {
   return (
     <video ref={ref} muted playsInline loop preload="none" style={{ opacity: 0 }}
       onPlaying={e => { e.currentTarget.style.opacity = "1"; }}
-      onError={e => { e.currentTarget.hidden = true; }}>
+      onError={e => {
+        // React also forwards errors from individual <source> candidates. Chrome
+        // can skip the portrait file and still play the desktop loop normally.
+        if (e.target === e.currentTarget) e.currentTarget.style.opacity = "0";
+      }}>
       <source media="(max-width: 1023px) and (orientation: portrait)" src={`/videos/mobile/${film}.mp4`} type="video/mp4" />
       <source src={films[film]} type="video/mp4" />
     </video>

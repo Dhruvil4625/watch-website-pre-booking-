@@ -6,6 +6,8 @@ The Modhera opening leads to the crown, bracelet and engraved rotor. The complet
 
 Use Node.js 24. Run `npm ci`, then `npm run dev`. Keep credentials in an ignored `.env.local`. Use sample customer details during development.
 
+When checkout is unavailable, select **Preview all 5 steps** on the opening or watch details screen in development. The preview takes you through the offer, name, contact, delivery and review screens with sample prices. It cannot create a booking, submit a signup or charge a payment. **Exit preview** discards the sample form. This control is absent from production builds. Choose **Motion: Full** to see the Modhera, crown, bracelet and rotor loops on a regular connection.
+
 With no gateway credentials, visitors can explore the watch details and request a single launch email. The site stores a unique email, timestamp and privacy version in `launch_notifications` in the private SQLite database. It neither reserves a watch nor sends an immediate email. Use the list for the requested announcement only, honour withdrawals and remove the entries after the announcement. There is no automated campaign sender.
 
 ## Customer checkout
