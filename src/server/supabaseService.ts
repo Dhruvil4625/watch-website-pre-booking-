@@ -2,6 +2,11 @@ import { createSupabaseBookingClient } from "@/lib/supabase/server";
 import type { StoredBookingRow } from "@/server/bookingService";
 import type { OfferSnapshot } from "@/types/reservation";
 
+function safeClient() {
+  try { return createSupabaseBookingClient(); }
+  catch { return null; }
+}
+
 export interface SupabaseSyncResult {
   synced: boolean;
   reason?: string;
@@ -14,15 +19,17 @@ export interface SupabaseSyncResult {
  */
 export async function syncBookingCreatedToSupabase(
   booking: StoredBookingRow,
-  offerSnapshot: OfferSnapshot
+  offerSnapshot: OfferSnapshot,
+  update = false
 ): Promise<SupabaseSyncResult> {
-  const supa = createSupabaseBookingClient();
+  const supa = safeClient();
   if (!supa) {
     return { synced: false, reason: "Supabase environment variables not configured." };
   }
 
   try {
-    const { error } = await supa.client.from("gtc_bookings").insert({
+    if (update && !supa.hasServiceRole) return { synced: false, reason: "Service role required for edits." };
+    const details = {
       id: booking.id,
       booking_reference: booking.booking_reference,
       first_name: booking.first_name,
@@ -39,15 +46,18 @@ export async function syncBookingCreatedToSupabase(
       terms_accepted: booking.terms_accepted === 1,
       terms_version: booking.terms_version,
       payment_mode: booking.payment_mode,
-      booking_status: booking.booking_status,
       amount_due_paise: booking.amount_due_paise,
-      amount_paid_paise: booking.amount_paid_paise,
       currency: "INR",
-      razorpay_order_id: booking.razorpay_order_id,
       offer_snapshot: offerSnapshot,
       created_at: booking.created_at,
       updated_at: booking.updated_at,
-    });
+    };
+    const table = supa.client.from("gtc_bookings");
+    const { error } = update
+      ? await table.update(details).eq("id", booking.id).eq("amount_paid_paise", 0)
+          .in("booking_status", ["DRAFT_SAVED", "PAYMENT_PENDING", "PAYMENT_FAILED"])
+      : await table.insert({ ...details, booking_status: booking.booking_status,
+          amount_paid_paise: booking.amount_paid_paise, razorpay_order_id: booking.razorpay_order_id });
 
     if (error) {
       console.warn("[GTC] Supabase initial booking sync skipped:", error.message);
@@ -72,7 +82,7 @@ export async function syncBookingPaymentStateToSupabase(params: {
   documentNumber?: string | null;
   notificationStatus?: string | null;
 }): Promise<SupabaseSyncResult> {
-  const supa = createSupabaseBookingClient();
+  const supa = safeClient();
   if (!supa) {
     return { synced: false, reason: "Supabase not configured." };
   }
@@ -88,11 +98,20 @@ export async function syncBookingPaymentStateToSupabase(params: {
       .from("gtc_bookings")
       .update({
         booking_status: params.booking.booking_status,
+        first_name: params.booking.first_name,
+        age_bracket: params.booking.age_bracket,
+        city: params.booking.city,
+        email: params.booking.email,
+        phone: params.booking.phone,
+        address_line1: params.booking.address_line1,
+        address_state: params.booking.address_state,
+        postal_code: params.booking.postal_code,
+        marketing_consent: params.booking.marketing_consent === 1,
         amount_paid_paise: params.booking.amount_paid_paise,
         razorpay_order_id: params.booking.razorpay_order_id,
-        razorpay_payment_id: params.razorpayPaymentId ?? null,
-        document_number: params.documentNumber ?? null,
-        notification_status: params.notificationStatus ?? null,
+        ...(params.razorpayPaymentId && { razorpay_payment_id: params.razorpayPaymentId }),
+        ...(params.documentNumber && { document_number: params.documentNumber }),
+        ...(params.notificationStatus && { notification_status: params.notificationStatus }),
         confirmed_at: params.booking.confirmed_at,
         updated_at: params.booking.updated_at,
       })

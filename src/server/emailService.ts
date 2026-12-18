@@ -50,7 +50,7 @@ function buildBookingEmailContent(
   const amountPaid = formatInrFromPaise(booking.amount_paid_paise);
   const isTest = booking.payment_mode === "test";
   const subjectPrefix = isTest ? "[TEST MODE] " : "";
-  const subject = `${subjectPrefix}Your GTC Watch is Pre-Booked — Transcript & Shipment Details (${booking.booking_reference})`;
+  const subject = `${subjectPrefix}Your GTC pre-booking confirmation (${booking.booking_reference})`;
 
   const confirmedTime = booking.confirmed_at || booking.updated_at;
   const senderDisplay =
@@ -58,6 +58,8 @@ function buildBookingEmailContent(
     process.env.GMAIL_USER?.trim() ||
     "gujarattimecompany@gmail.com";
 
+  const support = offer.supportEmail.includes("@") ? offer.supportEmail : senderDisplay;
+  const delivery = offer.deliveryEstimate.startsWith("PENDING_") ? "To be announced" : offer.deliveryEstimate;
   const text = [
     `Thank you, ${booking.first_name}.`,
     "",
@@ -71,7 +73,6 @@ function buildBookingEmailContent(
     `Receipt Number    : ${doc?.document_number ?? "Pending"}`,
     `Amount Paid       : ${amountPaid} (INR)`,
     `Customer Name     : ${booking.first_name}`,
-    `Age Bracket       : ${booking.age_bracket}`,
     `Email             : ${booking.email}`,
     `Phone             : ${booking.phone}`,
     `Confirmed At      : ${confirmedTime}`,
@@ -82,10 +83,10 @@ function buildBookingEmailContent(
     `City              : ${booking.city}`,
     `State             : ${booking.address_state}`,
     `PIN / Postal Code : ${booking.postal_code}`,
-    `Delivery Estimate : ${offer.deliveryEstimate}`,
+    `Delivery Estimate : ${delivery}`,
     "",
     "Note: The complete GTC watch design remains unrevealed until launch.",
-    `Questions or support: ${senderDisplay}`,
+    `Questions or support: ${support}`,
     "Gujarat Time Watch Company, Surat, India",
   ].join("\n");
 
@@ -99,7 +100,7 @@ function buildBookingEmailContent(
         Your watch is pre-booked, ${escapeHtml(booking.first_name)}.
       </h1>
       <p style="margin:0 0 22px; font-size:14px; line-height:1.6; color:#c2beb6;">
-        We have confirmed your pre-booking payment. Below is your complete booking transcript and shipment address summary. Your official PDF receipt is attached.
+        We’ve confirmed your payment. Keep the booking reference below for your records.
       </p>
 
       <div style="background:#171c2e; border:1px solid rgba(244,241,234,0.12); border-radius:8px; padding:16px; margin-bottom:18px;">
@@ -110,7 +111,7 @@ function buildBookingEmailContent(
           <tr><td style="padding:4px 0; color:#8b8d9c;">Booking Reference</td><td style="padding:4px 0; text-align:right; font-family:monospace; color:#f4f1ea;">${escapeHtml(booking.booking_reference)}</td></tr>
           <tr><td style="padding:4px 0; color:#8b8d9c;">Receipt Number</td><td style="padding:4px 0; text-align:right; font-family:monospace;">${escapeHtml(doc?.document_number ?? "Pending")}</td></tr>
           <tr><td style="padding:4px 0; color:#8b8d9c;">Amount Paid</td><td style="padding:4px 0; text-align:right; font-weight:600; color:#f4f1ea;">${escapeHtml(amountPaid)}</td></tr>
-          <tr><td style="padding:4px 0; color:#8b8d9c;">Name (Age Group)</td><td style="padding:4px 0; text-align:right;">${escapeHtml(booking.first_name)} (${escapeHtml(booking.age_bracket)})</td></tr>
+          <tr><td style="padding:4px 0; color:#8b8d9c;">Name</td><td style="padding:4px 0; text-align:right;">${escapeHtml(booking.first_name)}</td></tr>
           <tr><td style="padding:4px 0; color:#8b8d9c;">Email &amp; Phone</td><td style="padding:4px 0; text-align:right;">${escapeHtml(booking.email)} · ${escapeHtml(booking.phone)}</td></tr>
           <tr><td style="padding:4px 0; color:#8b8d9c;">Confirmed At</td><td style="padding:4px 0; text-align:right;">${escapeHtml(confirmedTime)}</td></tr>
         </table>
@@ -125,12 +126,12 @@ function buildBookingEmailContent(
           ${escapeHtml(booking.city)}, ${escapeHtml(booking.address_state)} — ${escapeHtml(booking.postal_code)}
         </p>
         <p style="margin:8px 0 0; font-size:12px; color:#8b8d9c;">
-          Delivery Status: ${escapeHtml(offer.deliveryEstimate)}
+          Delivery estimate: ${escapeHtml(delivery)}
         </p>
       </div>
 
       <p style="margin:0; font-size:12px; line-height:1.6; color:#8b8d9c;">
-        The complete GTC timepiece design remains unrevealed until official launch. For any updates, reply to <a href="mailto:${escapeHtml(senderDisplay)}" style="color:#c7a67b;">${escapeHtml(senderDisplay)}</a>.
+        The complete GTC timepiece design remains unrevealed until official launch. For any updates, reply to <a href="mailto:${escapeHtml(support)}" style="color:#c7a67b;">${escapeHtml(support)}</a>.
       </p>
     </div>
   </div>`;
@@ -143,7 +144,21 @@ function buildBookingEmailContent(
  * via Gmail SMTP (`GMAIL_USER` + `GMAIL_APP_PASSWORD`) or `EMAIL_WEBHOOK_URL`.
  * Deduplicates by `dedup_key` and never embeds unreleased watch images.
  */
-export async function sendBookingConfirmationNotification(
+const deliveries = new Map<string, Promise<NotificationResult>>();
+
+export function sendBookingConfirmationNotification(
+  booking: StoredBookingRow,
+  doc: BillingDocumentRecord | null
+): Promise<NotificationResult> {
+  // A webhook and checkout callback can confirm the same payment concurrently.
+  const pending = deliveries.get(booking.id);
+  if (pending) return pending;
+  const delivery = deliverConfirmation(booking, doc).finally(() => deliveries.delete(booking.id));
+  deliveries.set(booking.id, delivery);
+  return delivery;
+}
+
+async function deliverConfirmation(
   booking: StoredBookingRow,
   doc: BillingDocumentRecord | null
 ): Promise<NotificationResult> {

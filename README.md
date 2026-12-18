@@ -1,40 +1,40 @@
-# GTC pre-booking preview
+# Gujarat Time Watch Company
 
-Use Node.js 24 with the built-in SQLite module. From the repository root run `npm ci` and `npm run dev`. Use sample details only. The default journey ends at review. The watch image slots in `src/config/glimpses.ts` show neutral placeholders until you add the founder-approved partial images and rebuild.
+The Modhera opening leads to the crown, bracelet and engraved rotor. The complete watch stays private. Visitors can watch the story or take the direct route. Sound starts off. Skip or Escape skips later titles, including when correcting an answer.
 
-## Interactive landscapes
+## Run locally
 
-Each booking step has its own AI-generated Gujarat landscape in `public/landscapes/`. Edit the scene mapping, portrait focal points and waterlines in `src/config/scenes.ts`. The original panorama backs the privacy notice and serves as the fallback if a landscape fails to load.
+Use Node.js 24. Run `npm ci`, then `npm run dev`. Keep credentials in an ignored `.env.local`. Use sample customer details during development.
 
-Move the pointer or drag horizontally to shift the view and follow the light. The canvas adds reflections and drifting particles. Focusing a field pauses the effects. Reduced motion keeps the individual scenes and disables the animation. The page uses local WebP files and needs no WebGL or external media service.
+With no gateway credentials, visitors can explore the watch details and request a single launch email. The site stores a unique email, timestamp and privacy version in `launch_notifications` in the private SQLite database. It neither reserves a watch nor sends an immediate email. Use the list for the requested announcement only, honour withdrawals and remove the entries after the announcement. There is no automated campaign sender.
 
-## Verify locally
+## Customer checkout
 
-Run `npm run lint`, `npm run build`, then `node --test tests/checkout.test.mjs`. The integration test starts an isolated Next.js server with temporary SQLite storage and simulated payment and email providers. The test fixture’s amounts are synthetic.
+The customer form uses `/api/offer`, `/api/bookings`, `/api/payments/create-order` and `/api/payments/verify`. For a test run, set `PAYMENT_MODE=test`, supply a matching `RAZORPAY_KEY_ID` starting with `rzp_test_`, its `RAZORPAY_KEY_SECRET` and a distinct `RAZORPAY_WEBHOOK_SECRET`. Keep `LIVE_PAYMENTS_ENABLED=false`. `GTC_TEST_DEPOSIT_PAISE` defaults to 100000 in test mode only. Test screens and receipts are labelled. The integration tests below need no merchant credentials.
 
-## Razorpay test checkout
+Before accepting a real booking, verify the following with the business.
 
-Use an ignored `.env.local` or server secret manager. See `.env.example` for the names. Set `APP_BASE_URL` to the exact HTTPS origin of the app, or the loopback origin for local tests. Set `PAYMENT_MODE=test` and provide a Razorpay Test key pair and a separate test webhook secret. The server accepts only `rzp_test_` key IDs.
+- Complete the merchant identity, address, support email and product description in `.env.example` using approved values in the private environment. Set the booking type, total and amount payable now in integer paise. Use an all-inclusive total and explain tax and shipping.
+- An `advance_deposit` must be smaller than the total. Specify how the deposit applies, when and how to pay the balance, and what happens if the buyer cancels. A `full_preorder` must equal the total.
+- Specify delivery, refunds and cancellation. Supply approved terms and privacy versions. Confirm the privacy contact and configure transactional delivery with Gmail or `EMAIL_WEBHOOK_URL`. Review the receipt and any tax obligations with the business.
+- Configure automatic capture and the signed webhook at `/api/webhooks/razorpay`. Exercise authorization, capture, failure, lost callbacks and refunds with test credentials. Live mode requires explicit live flags, matching keys and approved offer values. The repository defaults keep it off.
 
-Set `GTC_TEST_OFFER` to one JSON object matching `testOfferSchema` in `src/server/offer.ts`. All amounts are integer paise. Subtotal covers the stated quantity before taxes and shipping. Total includes both. The balance equals total minus due. For `advance_deposit`, specify refundability, how the deposit applies and when and how the balance is payable. Use test terms and fictional data. The server hashes the entire offer for review and stores its snapshot.
+A change to the reviewed offer invalidates checkout. Unpaid corrections require the private token and the current revision. An old gateway order cannot be repriced. If a payment outcome is unknown, check the status before attempting another payment. Reloading the tab uses the session’s opaque booking ID and token. Customer fields are kept in memory during entry. Receipts and status require the token in the request header.
 
-Configure automatic capture in the test account. Send signed events to `/api/webhooks/razorpay` for payment.authorized, payment.captured, payment.failed, order.paid and refund.processed. Schedule a private POST to `/api/maintenance` every minute with a bearer token matching `GTC_MAINTENANCE_TOKEN` (at least 32 random characters). This retries reconciliation, receipts and delivery, and reports flagged references. Investigate unresolved provider responses against the stored receipt reference before considering a replacement order.
+## Storage and operations
 
-Run one app instance with a persistent private volume. The default database is `.data/checkout-test/test.sqlite`, including private PDF bytes. Use `GTC_TEST_DATA_DIR` outside public files to relocate it. The HttpOnly booking session expires after 24 hours. Use a new browser context for a separate test booking. Configure `RESEND_TEST_API_KEY` only for sandbox delivery. Undelivered jobs older than the provider deduplication window require review.
+Run a single Node process with persistent private storage. Back up `DATABASE_PATH` and `INVOICE_STORAGE_DIR` together, outside `public`. Keep separate databases and directories for test and live environments. The defaults are `.data/gtc-bookings.sqlite` and `.data/invoices`. The documents use bundled Noto fonts for Latin, Gujarati and Devanagari. The PDF can be regenerated from the stored booking and document record.
 
-Historical free reservations stay in their existing storage. The old submission endpoint returns HTTP 410. Production deployment, retention and backup policy, accounting documents, real email routing and live payment activation require separate approval and implementation.
+SQLite is authoritative. Supabase mirroring is optional. Apply `supabase/schema.sql` and configure a private service role for edits and payment updates. A publishable key alone only permits initial inserts. Monitor failed syncs and reconcile them against SQLite. Optional Google Sheets reporting is secondary. The legacy `/api/checkout/*` sandbox uses separate `RAZORPAY_TEST_*` variables, `GTC_TEST_OFFER` and its own storage. Its maintenance endpoint only manages that sandbox.
 
-## Learn More
+## Verify changes
 
-To learn more about Next.js, take a look at the following resources:
+Run `npm run lint`, `npm run build` and `npm test` in that order. Tests use isolated temporary SQLite databases, mock gateway responses, synthetic addresses and a DOM simulation. If Poppler is installed the tests also verify the extracted Gujarati text and the end of a long policy. Test the real mobile keyboard, reduced motion, video transitions and payment modal on devices before launch.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The four desktop films remain in `public/videos`. Portrait encodes and matching stills live in `public/videos/mobile`. Reduced motion, data saver and slow connections use posters. Field focus pauses playback. The film and title mappings are in `src/config/scenes.ts`.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Measuring the experience
 
-## Deploy on Vercel
+The app emits local `gtc:journey` window events for views, titles, skips, exits, payment failures, refunds and confirmations. Details contain only action, step, mode and elapsed milliseconds. No analytics service is connected. With suitable consent, compare completion, time to review and exits for equivalent offers. Deduplicate verified bookings in server records. A visitor choosing a route is different from a randomized experiment.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+For a usability check, ask five potential buyers on their own phones what they would pay now, what the deposit reserves and how cancellation works before entering details. Observe where they hesitate and whether they can correct a PIN or recover after closing checkout.

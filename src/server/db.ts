@@ -3,6 +3,12 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS launch_notifications (
+  email TEXT PRIMARY KEY COLLATE NOCASE,
+  privacy_version TEXT NOT NULL,
+  requested_at TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS bookings (
   id TEXT PRIMARY KEY,
   booking_reference TEXT NOT NULL UNIQUE,

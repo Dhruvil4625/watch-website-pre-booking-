@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile, rename } from "node:fs/promises";
 import path from "node:path";
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import PDFDocument from "pdfkit";
 import { withWriteTransaction } from "@/server/db";
 import type { StoredBookingRow } from "@/server/bookingService";
 import { parseOfferSnapshot } from "@/server/bookingService";
@@ -31,21 +31,6 @@ function getInvoiceStorageRoot(): string {
   return path.join(process.cwd(), ".data", "invoices");
 }
 
-/**
- * Standard PDF fonts (Helvetica / TimesRoman / Courier) use WinAnsi encoding.
- * Convert currency glyphs (like Rupee ₹) and non-WinAnsi characters safely.
- */
-function toWinAnsiSafe(input: string): string {
-  return input
-    .replace(/\u20B9/g, "INR ")
-    .replace(/[\u2013\u2014]/g, "-")
-    .replace(/[\u2018\u2019]/g, "'")
-    .replace(/[\u201C\u201D]/g, '"')
-    .replace(/[^\x20-\x7E\xA0-\xFF]/g, "?")
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
 function formatInrPlain(paise: number): string {
   return `INR ${(paise / 100).toLocaleString("en-IN", {
     minimumFractionDigits: 2,
@@ -63,225 +48,68 @@ async function renderReceiptPdfBytes(params: {
   issuedAt: string;
 }): Promise<Uint8Array> {
   const offer = parseOfferSnapshot(params.booking);
-  const pdfDoc = await PDFDocument.create();
-  const page = pdfDoc.addPage([595.28, 841.89]); // A4 portrait
+  const b = params.booking;
+  const doc = new PDFDocument({ size: "A4", margin: 46, info: { Title: params.documentNumber } });
+  const bytes = new Promise<Buffer>((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    doc.on("data", chunk => chunks.push(chunk));
+    doc.on("end", () => resolve(Buffer.concat(chunks)));
+    doc.on("error", reject);
+  });
+  for (const script of ["", "Gujarati", "Devanagari"]) {
+    doc.registerFont(script || "Latin", path.join(process.cwd(), "assets/fonts", `NotoSans${script}-Regular.ttf`));
+  }
 
-  const sans = await pdfDoc.embedFont(StandardFonts.Helvetica);
-  const sansBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
-  const serifBold = await pdfDoc.embedFont(StandardFonts.TimesRomanBold);
-  const mono = await pdfDoc.embedFont(StandardFonts.Courier);
-
-  const navy = rgb(0.05, 0.07, 0.12);
-  const gold = rgb(0.65, 0.51, 0.34);
-  const muted = rgb(0.38, 0.4, 0.46);
-  const line = rgb(0.84, 0.82, 0.78);
-  const cardBg = rgb(0.97, 0.96, 0.94);
-
-  let y = 785;
-  const left = 52;
-  const right = 543;
-
-  if (params.isTestDocument) {
-    page.drawRectangle({
-      x: left,
-      y: 798,
-      width: right - left,
-      height: 24,
-      color: rgb(0.98, 0.93, 0.85),
-      borderColor: gold,
-      borderWidth: 1,
+  // Keep combining marks in the same shaping run. PDFKit wraps long terms across pages.
+  function line(text: string, size = 10, color = "#1a273d") {
+    const runs = text.match(/[\u0a80-\u0aff]+|[\u0900-\u097f]+|[^\u0a80-\u0aff\u0900-\u097f]+/gu) ?? [];
+    doc.fillColor(color).fontSize(size);
+    runs.forEach((run, i) => {
+      const font = /[\u0a80-\u0aff]/u.test(run) ? "Gujarati" : /[\u0900-\u097f]/u.test(run) ? "Devanagari" : "Latin";
+      if (font !== "Latin") doc.markContent("Span", { actual: run });
+      doc.font(font).text(run, { continued: i < runs.length - 1, lineGap: 2 });
+      if (font !== "Latin") doc.endMarkedContent();
     });
-    page.drawText(
-      "TEST MODE RECEIPT - NON-TAX TEST DOCUMENT - NO LIVE CHARGE",
-      {
-        x: left + 12,
-        y: 806,
-        size: 8.5,
-        font: sansBold,
-        color: rgb(0.55, 0.32, 0.1),
-      }
-    );
-    y = 760;
   }
-
-  // Brand & title
-  page.drawText("GTC", {
-    x: left,
-    y,
-    size: 22,
-    font: serifBold,
-    color: navy,
-  });
-  page.drawText(toWinAnsiSafe("Gujarat Time Watch Company"), {
-    x: left,
-    y: y - 18,
-    size: 10,
-    font: sans,
-    color: muted,
-  });
-
-  const docHeading =
-    params.documentType === "ADVANCE_PAYMENT_RECEIPT"
-      ? "ADVANCE PAYMENT RECEIPT"
-      : "PRE-ORDER PAYMENT RECEIPT";
-  page.drawText(docHeading, {
-    x: right - 210,
-    y,
-    size: 12,
-    font: sansBold,
-    color: navy,
-  });
-  page.drawText(`Doc No: ${toWinAnsiSafe(params.documentNumber)}`, {
-    x: right - 210,
-    y: y - 16,
-    size: 9,
-    font: mono,
-    color: muted,
-  });
-  page.drawText(`Issued: ${params.issuedAt.slice(0, 10)}`, {
-    x: right - 210,
-    y: y - 29,
-    size: 9,
-    font: mono,
-    color: muted,
-  });
-
-  y -= 52;
-  page.drawLine({
-    start: { x: left, y },
-    end: { x: right, y },
-    thickness: 1,
-    color: line,
-  });
-
-  // Merchant & Customer columns
-  y -= 24;
-  page.drawText("MERCHANT DETAILS", {
-    x: left,
-    y,
-    size: 8.5,
-    font: sansBold,
-    color: gold,
-  });
-  page.drawText("CUSTOMER / BILLING DETAILS", {
-    x: 315,
-    y,
-    size: 8.5,
-    font: sansBold,
-    color: gold,
-  });
-
-  const merchantLines = [
-    toWinAnsiSafe(offer.legalMerchantName),
-    toWinAnsiSafe(offer.merchantAddress),
-    `Support: ${toWinAnsiSafe(offer.supportEmail)}`,
-    offer.gstin ? `GSTIN: ${toWinAnsiSafe(offer.gstin)}` : "GSTIN: Pending confirmation",
-  ];
-  const customerLines = [
-    toWinAnsiSafe(params.booking.first_name),
-    toWinAnsiSafe(params.booking.address_line1),
-    toWinAnsiSafe(
-      `${params.booking.city}, ${params.booking.address_state} - ${params.booking.postal_code}`
-    ),
-    toWinAnsiSafe(`${params.booking.email} | ${params.booking.phone}`),
-  ];
-
-  let my = y - 16;
-  for (const l of merchantLines) {
-    page.drawText(l.slice(0, 52), { x: left, y: my, size: 9, font: sans, color: navy });
-    my -= 14;
+  function heading(text: string) {
+    doc.moveDown(0.65);
+    line(text, 9, "#825529");
+    doc.moveDown(0.2);
   }
-
-  let cy = y - 16;
-  for (const l of customerLines) {
-    page.drawText(l.slice(0, 48), { x: 315, y: cy, size: 9, font: sans, color: navy });
-    cy -= 14;
+  function approved(value: string) {
+    return !value || /PENDING_FOUNDER_APPROVAL/.test(value) ? "To be announced" : value;
   }
-
-  y = Math.min(my, cy) - 18;
-
-  // Payment summary card
-  page.drawRectangle({
-    x: left,
-    y: y - 120,
-    width: right - left,
-    height: 120,
-    color: cardBg,
-    borderColor: line,
-    borderWidth: 1,
-  });
-
-  page.drawText("PRE-BOOKING & PAYMENT SUMMARY", {
-    x: left + 16,
-    y: y - 22,
-    size: 9,
-    font: sansBold,
-    color: gold,
-  });
-
-  const rows: [string, string][] = [
-    ["Booking Reference", toWinAnsiSafe(params.booking.booking_reference)],
-    ["Gateway Payment ID", toWinAnsiSafe(params.paymentId)],
-    ["Gateway Order ID", toWinAnsiSafe(params.booking.razorpay_order_id ?? "-")],
-    ["Description", toWinAnsiSafe(offer.productDescription).slice(0, 62)],
-    ["Quantity", String(offer.quantity)],
-    ["Amount Paid Now", formatInrPlain(params.amountPaise)],
-  ];
-
-  let ry = y - 40;
-  for (const [label, value] of rows) {
-    page.drawText(label, { x: left + 16, y: ry, size: 9, font: sans, color: muted });
-    page.drawText(value, { x: left + 165, y: ry, size: 9, font: sansBold, color: navy });
-    ry -= 14;
+  line("GTC    /    Gujarat Time Watch Company", 16);
+  if (params.isTestDocument) line("TEST MODE    /    NO LIVE CHARGE    /    NON-TAX DOCUMENT", 10, "#904410");
+  heading(params.documentType === "PREORDER_RECEIPT" ? "PRE-ORDER RECEIPT" : "ADVANCE PAYMENT RECEIPT");
+  line(params.documentNumber, 14);
+  line(`Issued ${params.issuedAt}   •   Booking ${b.booking_reference}`);
+  line(`Razorpay payment ${params.paymentId}`);
+  heading("MERCHANT");
+  line(approved(offer.legalMerchantName));
+  line(approved(offer.merchantAddress));
+  if (offer.gstin) line(`GSTIN ${offer.gstin}`);
+  heading("CUSTOMER    /    DELIVERY IN INDIA");
+  line(b.first_name, 12);
+  line(`${b.address_line1}, ${b.city}, ${b.address_state} ${b.postal_code}`);
+  line(`${b.email}   •   ${b.phone}`);
+  heading("PAYMENT RECEIVED");
+  line(`${offer.quantity} × ${offer.productDescription}`);
+  if (offer.hsnCode) line(`HSN ${offer.hsnCode}`);
+  line(formatInrPlain(params.amountPaise), 15);
+  if (offer.fullPricePaise) {
+    line(`Total ${formatInrPlain(offer.fullPricePaise)}    /    Balance ${formatInrPlain(offer.fullPricePaise - params.amountPaise)}`);
   }
-
-  y -= 148;
-  page.drawText("TERMS, TAX & BALANCE NOTES", {
-    x: left,
-    y,
-    size: 8.5,
-    font: sansBold,
-    color: gold,
-  });
-
-  const notes = [
-    `Booking Type: ${offer.bookingType === "full_preorder" ? "Full Pre-Order" : "Advance Deposit"} (Amount shown is amount verified as captured).`,
-    `Full Price: ${offer.fullPricePaise ? formatInrPlain(offer.fullPricePaise) : "PENDING_FOUNDER_APPROVAL"} | Balance: ${toWinAnsiSafe(offer.remainingBalanceTerms)}`,
-    `Tax Treatment: ${toWinAnsiSafe(offer.taxConfiguration)}`,
-    `Delivery & Refund: ${toWinAnsiSafe(offer.deliveryEstimate)} | ${toWinAnsiSafe(offer.refundCancellationPolicy)}`,
-    "Notice: Complete watch design remains unrevealed. This receipt is issued without unreleased watch artwork.",
-  ];
-
-  let ny = y - 16;
-  for (const lineText of notes) {
-    page.drawText(lineText.slice(0, 102), {
-      x: left,
-      y: ny,
-      size: 8,
-      font: sans,
-      color: muted,
-    });
-    ny -= 13;
-  }
-
-  page.drawLine({
-    start: { x: left, y: 74 },
-    end: { x: right, y: 74 },
-    thickness: 0.5,
-    color: line,
-  });
-  page.drawText(
-    "Gujarat Time Watch Company, Surat, India | Authorized electronic billing receipt",
-    {
-      x: left,
-      y: 56,
-      size: 8,
-      font: sans,
-      color: muted,
-    }
-  );
-
-  return pdfDoc.save();
+  if (offer.bookingType === "advance_deposit") line(approved(offer.remainingBalanceTerms));
+  line(`Tax • ${approved(offer.taxConfiguration)}`);
+  line(`Shipping • ${approved(offer.shippingConfiguration)}`);
+  heading("DELIVERY AND CANCELLATION");
+  line(approved(offer.deliveryEstimate));
+  line(approved(offer.refundCancellationPolicy));
+  heading("SUPPORT");
+  line(`${approved(offer.supportEmail)}    /    Terms ${offer.termsVersion}`);
+  doc.end();
+  return bytes;
 }
 
 /**
@@ -327,8 +155,8 @@ export async function ensureBillingDocumentForPayment(
 
     const padded = String(seq).padStart(6, "0");
     const docNumber = isTest
-      ? `GTC-TEST-RCPT-2026-${padded}`
-      : `GTC-RCPT-2026-${padded}`;
+      ? `GTC-TEST-RCPT-${issuedAt.slice(0, 4)}-${padded}`
+      : `GTC-RCPT-${issuedAt.slice(0, 4)}-${padded}`;
     const relPath = `${docNumber}.pdf`;
     const docId = randomUUID();
 
@@ -387,7 +215,9 @@ export async function ensureBillingDocumentForPayment(
       amountPaise: docRecord.amount_paise,
       issuedAt: docRecord.issued_at,
     });
-    await writeFile(fullPath, pdfBytes);
+    const tmp = `${fullPath}.${randomUUID()}.tmp`;
+    await writeFile(tmp, pdfBytes);
+    await rename(tmp, fullPath);
     return docRecord;
   }
 }

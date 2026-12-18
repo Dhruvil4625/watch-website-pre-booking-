@@ -69,7 +69,11 @@ export async function GET(
     );
   }
 
-  const pdfBuffer = await readBillingDocumentPdf(doc);
+  // A persisted receipt row can outlive its file (e.g. after restoring a backup).
+  const pdfBuffer = await readBillingDocumentPdf(doc).catch(async () => {
+    const restored = await ensureBillingDocumentForPayment(booking, doc.payment_id, doc.amount_paise);
+    return readBillingDocumentPdf(restored);
+  });
   const filename = `${doc.document_number}.pdf`;
 
   return new NextResponse(new Uint8Array(pdfBuffer), {

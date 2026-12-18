@@ -13,6 +13,7 @@ import {
   reconcilePaymentCaptured,
   reconcilePaymentFailed,
 } from "@/server/reconciliationService";
+import { syncBookingPaymentStateToSupabase } from "@/server/supabaseService";
 import { submitToGoogleSheets } from "@/lib/google-sheets";
 import type { VerifyPaymentResponse } from "@/types/reservation";
 
@@ -36,6 +37,9 @@ export async function POST(
     );
   }
 
+  if (!body || Object.values(body).some(value => typeof value !== "string")) {
+    return NextResponse.json({ ok: false, error: "Invalid request." }, { status: 400 });
+  }
   const token = extractTokenFromRequest(request, body.bookingToken);
   const booking = authorizeBookingAccess(body.bookingId?.trim() || "", token);
   if (!booking) {
@@ -93,6 +97,8 @@ export async function POST(
     ]);
 
     if (
+      payment.id !== razorpayPaymentId || order.id !== serverOrderId ||
+      order.amount !== booking.amount_due_paise || order.currency !== "INR" ||
       payment.order_id !== serverOrderId ||
       payment.currency !== "INR" ||
       payment.amount !== booking.amount_due_paise
@@ -109,7 +115,7 @@ export async function POST(
     const isCaptured =
       payment.status === "captured" &&
       order.status === "paid" &&
-      order.amount_paid >= booking.amount_due_paise;
+      order.amount_paid === booking.amount_due_paise;
 
     if (isCaptured) {
       const reconciled = await reconcilePaymentCaptured({
@@ -159,7 +165,7 @@ export async function POST(
       );
     }
 
-    if (payment.status === "authorized" || payment.status === "created") {
+    if (payment.status !== "failed") {
       const pending = reconcilePaymentAuthorized({
         bookingId: booking.id,
         razorpayOrderId: serverOrderId,
@@ -167,6 +173,7 @@ export async function POST(
         amountPaise: payment.amount,
         verifiedVia: "checkout_callback",
       });
+      await syncBookingPaymentStateToSupabase({ booking: pending, razorpayPaymentId });
       return NextResponse.json(
         {
           ok: true,
@@ -183,7 +190,7 @@ export async function POST(
       );
     }
 
-    reconcilePaymentFailed({
+    const failed = reconcilePaymentFailed({
       bookingId: booking.id,
       razorpayOrderId: serverOrderId,
       razorpayPaymentId,
@@ -193,6 +200,9 @@ export async function POST(
       verifiedVia: "checkout_callback",
     });
 
+    if (failed?.booking_status === "PAYMENT_FAILED") {
+      await syncBookingPaymentStateToSupabase({ booking: failed, razorpayPaymentId });
+    }
     return NextResponse.json(
       {
         ok: false,

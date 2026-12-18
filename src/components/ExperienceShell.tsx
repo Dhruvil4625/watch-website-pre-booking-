@@ -25,7 +25,6 @@ interface ExperienceShellProps {
   onToggleReducedMotion: () => void;
   onBrandClick?: () => void;
   stageSlot: ReactNode;
-  glimpseSlot?: ReactNode;
   children: ReactNode;
 }
 
@@ -50,7 +49,6 @@ export function ExperienceShell({
   onToggleReducedMotion,
   onBrandClick,
   stageSlot,
-  glimpseSlot,
   children,
 }: ExperienceShellProps) {
   const finePointer = useFinePointer();
@@ -82,13 +80,13 @@ export function ExperienceShell({
   };
 
   const handleFocusCapture = (e: FocusEvent<HTMLElement>) => {
-    if (e.target instanceof HTMLElement && e.target.matches("input, textarea, select")) {
+    if (e.target instanceof HTMLElement && e.target.matches("input:not([type=checkbox]), textarea, select")) {
       onInputFocusChange(true);
     }
   };
 
   const handleBlurCapture = (e: FocusEvent<HTMLElement>) => {
-    if (e.target instanceof HTMLElement && e.target.matches("input, textarea, select")) {
+    if (e.target instanceof HTMLElement && e.target.matches("input:not([type=checkbox]), textarea, select")) {
       const nextTarget = e.relatedTarget;
       const stillInInput =
         nextTarget instanceof HTMLElement &&
@@ -179,7 +177,6 @@ export function ExperienceShell({
         className="booking-layout relative z-10 mx-auto flex w-full max-w-6xl flex-1 items-center gap-6 px-5 py-6 sm:px-8 lg:gap-12"
       >
         <div className="w-full min-w-0 lg:w-[54%]">{children}</div>
-        {glimpseSlot && <div className="booking-detail min-w-0 flex-1">{glimpseSlot}</div>}
       </main>
 
       {/* Discreet Perimeter Footer */}
@@ -212,7 +209,7 @@ export function ExperienceShell({
             </span>
           </Link>
           <Link
-            href="/privacy"
+            href="/privacy" target="_blank" rel="noopener"
             className="text-[#f4f1ea] underline underline-offset-4 transition-colors hover:text-[#c7a67b]"
           >
             Privacy Notice

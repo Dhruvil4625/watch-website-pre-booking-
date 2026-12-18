@@ -43,19 +43,21 @@ export default function PrivacyPage() {
           Privacy Notice
         </h1>
         <p className="mt-4 text-base leading-relaxed text-[#c2beb6]">
-          {GTC_CONFIG.brand.fullName} ({GTC_CONFIG.brand.shortName}) collects only the information
-          needed to process your pre-booking, verify checkout payments via Razorpay, and issue
-          authorized booking documentation.
+          {GTC_CONFIG.brand.fullName} ({GTC_CONFIG.brand.shortName}) uses your details to manage your pre-booking or send the launch email you requested.
         </p>
 
         <section className="mt-10 space-y-8 border-t border-[rgba(244,241,234,0.1)] pt-8">
           <div>
             <h2 className="text-lg font-medium text-[#f4f1ea]">1. Information we collect</h2>
             <p className="mt-2 text-sm leading-relaxed text-[#c2beb6]">
-              We collect your first name, age bracket confirmation, city, email address, phone
+              For a pre-booking, we collect your first name, confirmation that you are 18 or older, city, email address, phone
               number, and billing/delivery address (street, state, PIN code). GTC never collects
               or stores card numbers, UPI PINs, OTPs, or banking passwords — checkout authentication
               runs directly within Razorpay Standard Checkout.
+            </p>
+            <p className="mt-2 text-sm leading-relaxed text-[#c2beb6]">
+              For the reveal list we store your email, the date you asked to join and the privacy
+              notice version. This lets us send one launch email. It does not reserve a watch.
             </p>
           </div>
 
@@ -63,7 +65,10 @@ export default function PrivacyPage() {
             <h2 className="text-lg font-medium text-[#f4f1ea]">2. Purpose of processing</h2>
             <p className="mt-2 text-sm leading-relaxed text-[#c2beb6]">
               Your details are used to record your pre-booking, reconcile payment status, generate
-              your billing receipt, and share release updates. Optional marketing messages remain
+              your receipt and arrange delivery. Your contact details are shared with Razorpay at
+              checkout. We may use email, database and reporting providers to process your booking.
+              To recover an interrupted payment, this tab stores a booking ID and a private access
+              token for the session. Optional marketing messages remain
               unchecked by default and are not required to pre-book.
             </p>
           </div>
@@ -71,9 +76,7 @@ export default function PrivacyPage() {
           <div>
             <h2 className="text-lg font-medium text-[#f4f1ea]">3. Eligibility &amp; minors</h2>
             <p className="mt-2 text-sm leading-relaxed text-[#c2beb6]">
-              Online pre-booking payments are currently restricted to adults aged 18 years or
-              older pending an approved verifiable guardian-consent workflow. No contact details
-              or payment attempts are accepted when Under 18 is selected.
+              Pre-bookings and launch email requests are available to adults aged 18 or older.
             </p>
           </div>
 

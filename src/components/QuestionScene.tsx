@@ -21,6 +21,7 @@ export function QuestionScene({
   const sectionRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
+    window.scrollTo(0, 0);
     if (sceneKey === "opening") return;
     sectionRef.current?.focus({ preventScroll: true });
   }, [sceneKey]);

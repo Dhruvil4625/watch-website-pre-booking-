@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { after, NextResponse } from "next/server";
 import { getDb, withWriteTransaction } from "@/server/db";
 import type { StoredBookingRow } from "@/server/bookingService";
+import { syncBookingPaymentStateToSupabase } from "@/server/supabaseService";
 import { verifyWebhookSignature } from "@/server/razorpayService";
 import { testKeys } from "@/server/offer";
 import { orderId as checkoutOrderId, paymentId as checkoutPaymentId, validSignature } from "@/server/razorpay";
@@ -160,6 +161,14 @@ export async function POST(request: Request) {
         .get(orderId) as unknown as StoredBookingRow | undefined;
     }
 
+    if (booking && paymentEntity && (paymentEntity.currency !== "INR" ||
+        paymentEntity.amount !== booking.amount_due_paise || paymentEntity.order_id !== booking.razorpay_order_id)) {
+      throw new Error("Payment does not match booking");
+    }
+    if (booking && orderEntity && (orderEntity.id !== booking.razorpay_order_id ||
+        orderEntity.currency !== "INR" || orderEntity.amount !== booking.amount_due_paise)) {
+      throw new Error("Order does not match booking");
+    }
     if (eventType === "payment.captured" && paymentEntity && booking) {
       await reconcilePaymentCaptured({
         bookingId: booking.id,
@@ -184,15 +193,18 @@ export async function POST(request: Request) {
         verifiedVia: "webhook",
       });
     } else if (eventType === "payment.authorized" && paymentEntity && booking) {
-      reconcilePaymentAuthorized({
+      const authorized = reconcilePaymentAuthorized({
         bookingId: booking.id,
         razorpayOrderId: paymentEntity.order_id,
         razorpayPaymentId: paymentEntity.id,
         amountPaise: paymentEntity.amount,
         verifiedVia: "webhook",
       });
+      if (authorized.booking_status === "CAPTURE_PENDING") {
+        await syncBookingPaymentStateToSupabase({ booking: authorized, razorpayPaymentId: paymentEntity.id });
+      }
     } else if (eventType === "payment.failed" && orderId) {
-      reconcilePaymentFailed({
+      const failed = reconcilePaymentFailed({
         bookingId: booking?.id,
         razorpayOrderId: orderId,
         razorpayPaymentId: paymentEntity?.id,
@@ -201,6 +213,9 @@ export async function POST(request: Request) {
         failureDescription: paymentEntity?.error_description,
         verifiedVia: "webhook",
       });
+      if (failed?.booking_status === "PAYMENT_FAILED") {
+        await syncBookingPaymentStateToSupabase({ booking: failed, razorpayPaymentId: paymentEntity?.id });
+      }
     } else if (
       (eventType === "refund.processed" || eventType === "payment.refunded") &&
       paymentId

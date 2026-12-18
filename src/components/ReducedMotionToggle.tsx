@@ -43,7 +43,7 @@ export function ReducedMotionToggle({
       ) : (
         <Activity className="h-3.5 w-3.5 shrink-0 text-[#c7a67b]" strokeWidth={1.5} aria-hidden="true" />
       )}
-      <span>{label}</span>
+      <span className="hidden sm:inline">{label}</span>
     </button>
   );
 }

@@ -1,3 +1,4 @@
+import type { StoredBookingRow } from "@/server/bookingService";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { PaymentMode } from "@/types/reservation";
 
@@ -92,7 +93,7 @@ export async function createGatewayOrder(params: {
       receipt: params.receipt,
       notes: params.notes,
     }),
-    cache: "no-store",
+    cache: "no-store", signal: AbortSignal.timeout(12000),
   });
 
   if (!res.ok) {
@@ -118,7 +119,7 @@ export async function fetchGatewayPayment(
       headers: {
         Authorization: getAuthHeader(creds.keyId, creds.keySecret),
       },
-      cache: "no-store",
+      cache: "no-store", signal: AbortSignal.timeout(12000),
     }
   );
 
@@ -143,7 +144,7 @@ export async function fetchGatewayOrder(
       headers: {
         Authorization: getAuthHeader(creds.keyId, creds.keySecret),
       },
-      cache: "no-store",
+      cache: "no-store", signal: AbortSignal.timeout(12000),
     }
   );
 
@@ -191,4 +192,37 @@ export function verifyWebhookSignature(
   const a = Buffer.from(expected, "utf8");
   const b = Buffer.from(signatureHeader.trim(), "utf8");
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+
+// The last local attempt may be a failure even when a later callback was lost.
+export async function inspectOrder(booking: StoredBookingRow) {
+  const id = booking.razorpay_order_id;
+  const creds = getRazorpayCredentials();
+  if (!id || !creds.isConfigured || !validateModeMatchesKey(booking.payment_mode, creds.keyId).ok) {
+    throw new Error("STATUS_CHANGED");
+  }
+  const [order, res] = await Promise.all([
+    fetchGatewayOrder(id),
+    fetch(`${creds.apiBaseUrl}/orders/${encodeURIComponent(id)}/payments`, {
+      headers: { Authorization: getAuthHeader(creds.keyId, creds.keySecret) },
+      cache: "no-store", signal: AbortSignal.timeout(10000),
+    }),
+  ]);
+  if (!res.ok || order.id !== id || order.currency !== "INR" || order.amount !== booking.amount_due_paise) {
+    throw new Error("STATUS_CHANGED");
+  }
+  const { items }: { items: RazorpayPaymentEntity[] } = await res.json();
+  if (!Array.isArray(items)) throw new Error("STATUS_CHANGED");
+  const capture = items.find(p => p.order_id === id && p.status === "captured" &&
+    p.currency === "INR" && p.amount === booking.amount_due_paise);
+  return {
+    paid: order.status === "paid" && order.amount_paid === booking.amount_due_paise ? capture : undefined,
+    canRetry: order.status !== "paid" && order.amount_paid === 0 && items.every(p => p.status === "failed"),
+  };
+}
+
+export async function checkExistingOrder(booking: StoredBookingRow) {
+  const result = await inspectOrder(booking).catch(() => null);
+  if (!result?.canRetry) throw new Error("STATUS_CHANGED");
 }

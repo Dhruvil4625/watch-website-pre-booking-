@@ -36,7 +36,7 @@ interface CinematicTitleOverlayProps {
   soundEnabled: boolean;
   reducedMotion: boolean;
   onToggleSound: () => void;
-  onComplete: () => void;
+  onComplete: (skipped: boolean) => void;
 }
 
 interface WordToken {
@@ -270,16 +270,16 @@ export function CinematicTitleOverlay({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config.id]);
 
-  const finishOnce = useCallback(() => {
+  const finishOnce = useCallback((skipped = false) => {
     if (completedRef.current) return;
     completedRef.current = true;
     abortedRef.current = true;
     clockRef.current?.stopAndFade();
-    onCompleteRef.current();
+    onCompleteRef.current(skipped);
   }, []);
 
   const handleSkip = useCallback(() => {
-    finishOnce();
+    finishOnce(true);
   }, [finishOnce]);
 
   useEffect(() => {
@@ -734,11 +734,12 @@ export function CinematicTitleOverlay({
 
         <button
           type="button"
+          autoFocus
           onClick={handleSkip}
           data-testid="skip-cinematic-title"
           className="inline-flex min-h-10 items-center gap-1.5 rounded-full border border-[rgba(244,203,130,0.34)] bg-[rgba(11,14,24,0.55)] px-3.5 py-1.5 text-xs font-medium text-[#FFF5DF] transition-colors hover:border-[#F4CB82]"
         >
-          <span>{reducedMotion ? "Continue" : "Skip"}</span>
+          <span>{reducedMotion ? "Continue" : "Skip story"}</span>
           <FastForward className="h-3.5 w-3.5 text-[#F4CB82]" strokeWidth={1.6} aria-hidden="true" />
         </button>
       </div>
