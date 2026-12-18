@@ -14,6 +14,7 @@ export interface ChoiceCardOption<T extends string> {
 }
 
 interface ChoiceCardsProps<T extends string> {
+  error?: string;
   legend: string;
   options: readonly ChoiceCardOption<T>[];
   selectedId: T | null;
@@ -23,6 +24,7 @@ interface ChoiceCardsProps<T extends string> {
 }
 
 export function ChoiceCards<T extends string>({
+  error,
   legend,
   options,
   selectedId,
@@ -59,7 +61,7 @@ export function ChoiceCards<T extends string>({
         : "grid-cols-1 sm:grid-cols-3";
 
   return (
-    <div role="radiogroup" aria-label={legend} className={`grid gap-3 ${gridClass}`}>
+    <div role="radiogroup" aria-invalid={Boolean(error)} aria-describedby={error ? "age-error" : undefined} aria-label={legend} className={`grid gap-3 ${gridClass}`}>
       {options.map((option, index) => {
         const isSelected = selectedId === option.id;
 
@@ -71,6 +73,7 @@ export function ChoiceCards<T extends string>({
             }}
             type="button"
             role="radio"
+            tabIndex={isSelected || (!selectedId && index === 0) ? 0 : -1}
             aria-checked={isSelected}
             custom={index}
             variants={variants}

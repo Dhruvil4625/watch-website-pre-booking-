@@ -4,10 +4,7 @@ import {
   extractTokenFromRequest,
   getBookingDetailedStatus,
 } from "@/server/bookingService";
-import {
-  fetchGatewayOrder,
-  getRazorpayCredentials,
-} from "@/server/razorpayService";
+import { inspectOrder } from "@/server/razorpayService";
 import { reconcilePaymentCaptured } from "@/server/reconciliationService";
 import type { BookingStatusResponse } from "@/types/reservation";
 
@@ -26,31 +23,22 @@ export async function GET(
     );
   }
 
-  // Opportunistic server reconciliation if callback was lost & gateway shows paid
-  if (
-    (booking.booking_status === "PAYMENT_PENDING" ||
-      booking.booking_status === "CAPTURE_PENDING") &&
-    booking.razorpay_order_id &&
-    getRazorpayCredentials().isConfigured
-  ) {
+  let canRetry = !booking.razorpay_order_id;
+  if (booking.razorpay_order_id && !["CONFIRMED", "REFUNDED"].includes(booking.booking_status)) {
     try {
-      const order = await fetchGatewayOrder(booking.razorpay_order_id);
-      if (order.status === "paid" && order.amount_paid >= booking.amount_due_paise) {
-        const detailedBefore = getBookingDetailedStatus(booking);
-        if (detailedBefore.latestPayment?.razorpay_payment_id) {
-          const reconciled = await reconcilePaymentCaptured({
-            bookingId: booking.id,
-            razorpayOrderId: booking.razorpay_order_id,
-            razorpayPaymentId: detailedBefore.latestPayment.razorpay_payment_id,
-            amountPaise: booking.amount_due_paise,
-            currency: "INR",
-            verifiedVia: "reconcile",
-          });
-          booking = reconciled.booking;
-        }
+      const result = await inspectOrder(booking);
+      canRetry = result.canRetry && booking.booking_status !== "CAPTURE_PENDING";
+      if (result.paid) {
+        const reconciled = await reconcilePaymentCaptured({
+          bookingId: booking.id, razorpayOrderId: booking.razorpay_order_id,
+          razorpayPaymentId: result.paid.id, amountPaise: result.paid.amount,
+          currency: "INR", verifiedVia: "reconcile",
+        });
+        booking = reconciled.booking;
       }
     } catch {
-      // Keep current persisted state cleanly if gateway is unreachable.
+      // Unknown payment outcomes must not re-enable checkout.
+      canRetry = false;
     }
   }
 
@@ -62,6 +50,15 @@ export async function GET(
       bookingId: booking.id,
       bookingReference: booking.booking_reference,
       bookingStatus: booking.booking_status,
+      revision: booking.updated_at,
+      canRetry,
+      hasOrder: Boolean(booking.razorpay_order_id),
+      details: {
+        firstName: booking.first_name, ageBracket: "18+", city: booking.city,
+        email: booking.email, phone: booking.phone, addressLine1: booking.address_line1,
+        state: booking.address_state, postalCode: booking.postal_code,
+        marketingConsent: booking.marketing_consent === 1,
+      },
       firstName: booking.first_name,
       city: booking.city,
       email: booking.email,

@@ -1,30 +1,10 @@
 import { z } from "zod";
 import type { AgeBracket, ReservationFormState, SceneId } from "@/types/reservation";
 
-export const AGE_BRACKET_OPTIONS: readonly {
-  id: AgeBracket;
-  label: string;
-  subtitle: string;
-}[] = [
-  { id: "18-24", label: "18–24", subtitle: "Adult pre-booking eligible" },
-  { id: "25-34", label: "25–34", subtitle: "Adult pre-booking eligible" },
-  { id: "35-44", label: "35–44", subtitle: "Adult pre-booking eligible" },
-  { id: "45-54", label: "45–54", subtitle: "Adult pre-booking eligible" },
-  { id: "55+", label: "55+", subtitle: "Adult pre-booking eligible" },
-  {
-    id: "under-18",
-    label: "Under 18",
-    subtitle: "Requires guardian policy (checkout disabled)",
-  },
+export const AGE_BRACKET_OPTIONS: { id: AgeBracket; label: string }[] = [
+  { id: "18+", label: "Yes, I’m 18 or older" },
+  { id: "under-18", label: "I’m under 18" },
 ];
-
-export const ADULT_AGE_BRACKETS = new Set<AgeBracket>([
-  "18-24",
-  "25-34",
-  "35-44",
-  "45-54",
-  "55+",
-]);
 
 export const firstNameSchema = z
   .string()
@@ -36,12 +16,9 @@ export const firstNameSchema = z
     "Please enter a valid first name using letters."
   );
 
-export const adultAgeBracketSchema = z.enum(
-  ["18-24", "25-34", "35-44", "45-54", "55+"],
-  {
-    error: "Please select an eligible age bracket (18+) to continue.",
-  }
-);
+export const adultAgeBracketSchema = z.literal("18+", {
+  error: "Please confirm that you are 18 or older.",
+});
 
 export const citySchema = z
   .string()
@@ -57,18 +34,9 @@ export const emailSchema = z
   .email("Please enter a valid email address (for example, aarav@example.com).")
   .max(120, "Email address is too long.");
 
-/**
- * Accepts Indian 10-digit mobile numbers (+91 / 0 prefix optional)
- * as well as standard international phone numbers (10-15 digits).
- */
-export const phoneSchema = z
-  .string()
-  .trim()
-  .min(1, "Please enter your phone number.")
-  .refine((val) => {
-    const digits = val.replace(/[^\d]/g, "");
-    return digits.length >= 10 && digits.length <= 15;
-  }, "Please enter a valid 10-to-15-digit phone number (e.g. +91 98765 43210).");
+export const phoneSchema = z.string().trim().max(24)
+  .refine((v) => /^[+]?\d[\d ().-]*$/.test(v) && /^\d{10,15}$/.test(v.replace(/\D/g, "")),
+    "Enter a valid phone number, including your country code if needed.");
 
 export const addressLine1Schema = z
   .string()
@@ -82,13 +50,8 @@ export const stateSchema = z
   .min(2, "Please enter your state or union territory.")
   .max(80, "State name is too long.");
 
-export const postalCodeSchema = z
-  .string()
-  .trim()
-  .regex(
-    /^[A-Za-z0-9][A-Za-z0-9\s-]{3,9}$/,
-    "Please enter a valid 6-digit PIN code or postal code (e.g. 395007)."
-  );
+export const postalCodeSchema = z.string().trim()
+  .regex(/^[1-9]\d{5}$/, "Enter a six-digit Indian PIN code, such as 395007.");
 
 export const reservationSubmissionSchema = z.strictObject({
   firstName: firstNameSchema,
@@ -103,7 +66,7 @@ export const reservationSubmissionSchema = z.strictObject({
 
 export type ReservationSubmission = z.infer<typeof reservationSubmissionSchema>;
 
-export const bookingCreateSchema = z.object({
+export const bookingCreateSchema = z.strictObject({
   firstName: firstNameSchema,
   ageBracket: adultAgeBracketSchema,
   city: citySchema,
@@ -119,108 +82,30 @@ export const bookingCreateSchema = z.object({
   termsAccepted: z.literal(true, {
     error: "Please confirm the stated pre-booking terms before proceeding.",
   }),
-  termsVersion: z.string().trim().max(40).optional(),
+  termsVersion: z.string().trim().min(1).max(100),
+  offerVersion: z.string().regex(/^[a-f0-9]{64}$/),
 });
 
 export type ValidatedBookingInput = z.infer<typeof bookingCreateSchema>;
 
-/**
- * Validates only the current scene's input on the client so progression
- * enforces the exact same rules validated by the server.
- */
-export function validateScene(
-  scene: SceneId,
-  state: ReservationFormState
-): { valid: boolean; message?: string; field?: keyof ReservationFormState } {
-  switch (scene) {
-    case "name": {
-      const res = firstNameSchema.safeParse(state.firstName);
-      return res.success
-        ? { valid: true }
-        : { valid: false, field: "firstName", message: res.error.issues[0]?.message };
-    }
-    case "about-age": {
-      if (!state.ageBracket) {
-        return {
-          valid: false,
-          field: "ageBracket",
-          message: "Please choose an age bracket to continue.",
-        };
-      }
-      if (state.ageBracket === "under-18") {
-        return {
-          valid: false,
-          field: "ageBracket",
-          message:
-            "Online payment pre-bookings require an adult (18+) until a guardian consent workflow is approved.",
-        };
-      }
-      return { valid: true };
-    }
-    case "contact-city": {
-      const res = citySchema.safeParse(state.city);
-      return res.success
-        ? { valid: true }
-        : { valid: false, field: "city", message: res.error.issues[0]?.message };
-    }
-    case "contact-email": {
-      const res = emailSchema.safeParse(state.email);
-      return res.success
-        ? { valid: true }
-        : { valid: false, field: "email", message: res.error.issues[0]?.message };
-    }
-    case "contact-phone": {
-      const res = phoneSchema.safeParse(state.phone);
-      return res.success
-        ? { valid: true }
-        : { valid: false, field: "phone", message: res.error.issues[0]?.message };
-    }
-    case "billing-delivery": {
-      const addr = addressLine1Schema.safeParse(state.addressLine1);
-      if (!addr.success) {
-        return {
-          valid: false,
-          field: "addressLine1",
-          message: addr.error.issues[0]?.message,
-        };
-      }
-      const st = stateSchema.safeParse(state.state);
-      if (!st.success) {
-        return {
-          valid: false,
-          field: "state",
-          message: st.error.issues[0]?.message,
-        };
-      }
-      const pin = postalCodeSchema.safeParse(state.postalCode);
-      if (!pin.success) {
-        return {
-          valid: false,
-          field: "postalCode",
-          message: pin.error.issues[0]?.message,
-        };
-      }
-      return { valid: true };
-    }
-    case "privacy": {
-      if (state.privacyConsent) return { valid: true };
-      return {
-        valid: false,
-        field: "privacyConsent",
-        message: "Please confirm you have reviewed the privacy notice before continuing.",
-      };
-    }
-    case "summary": {
-      if (state.termsAccepted) return { valid: true };
-      return {
-        valid: false,
-        field: "termsAccepted",
-        message: "Please review and accept the stated booking terms before payment.",
-      };
-    }
-    default:
-      return { valid: true };
+const fields = {
+  name: ["firstName", "ageBracket"],
+  contact: ["email", "phone"],
+  "billing-delivery": ["addressLine1", "city", "state", "postalCode"],
+  summary: ["privacyConsent", "termsAccepted"],
+  opening: [], preview: [], verifying: [], success: [],
+} as const;
+
+export type Field = (typeof fields)[SceneId][number];
+export type FieldErrors = Partial<Record<Field, string>>;
+
+export function validateFields(scene: SceneId, form: ReservationFormState): FieldErrors {
+  const errors: FieldErrors = {};
+  for (const field of fields[scene]) {
+    const parsed = bookingCreateSchema.shape[field].safeParse(form[field]);
+    if (!parsed.success) errors[field] = parsed.error.issues[0]?.message;
   }
+  return errors;
 }
 
 export function formatInrFromPaise(paise: number): string {

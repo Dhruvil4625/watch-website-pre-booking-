@@ -1,203 +1,76 @@
 "use client";
 
-import Image from "next/image";
-import { useEffect, useRef, useState } from "react";
-import { GTC_CONFIG } from "@/config/gtc";
-import {
-  LANDSCAPES,
-  landscapeUrl,
-  resolveStageScene,
-  resolveStageVideo,
-  VIDEO_ASSETS,
-  type StagePhase,
-} from "@/config/scenes";
-import { animateLights } from "@/lib/landscape-lights";
+import { AnimatePresence, motion } from "motion/react";
+import { type CSSProperties, useEffect, useRef, useSyncExternalStore } from "react";
+import { films } from "@/config/scenes";
 import type { SceneId } from "@/types/reservation";
 
-interface GujaratStageProps {
-  phase: StagePhase;
-  freezeVideo?: boolean;
-  reducedMotion: boolean;
-}
-
-interface StageLayerItem {
-  key: string;
+interface StageProps {
   scene: SceneId;
-  videoSrc: string;
+  film: keyof typeof films;
+  reducedMotion: boolean;
+  paused: boolean;
 }
 
-function StageLayer({
-  item,
-  paused,
-  reduced,
-}: {
-  item: StageLayerItem;
-  paused: boolean;
-  reduced: boolean;
-}) {
-  const photo = useRef<HTMLImageElement>(null);
-  const lights = useRef<HTMLCanvasElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const [videoFailed, setVideoFailed] = useState(false);
+type Connection = EventTarget & { saveData?: boolean; effectiveType?: string };
+function connection() {
+  return (navigator as Navigator & { connection?: Connection }).connection;
+}
+function canStream() {
+  const network = connection();
+  return !network?.saveData && !network?.effectiveType?.includes("2g");
+}
+function subscribe(change: () => void) {
+  const network = connection();
+  network?.addEventListener?.("change", change);
+  return () => network?.removeEventListener?.("change", change);
+}
 
-  const { focus, waterline } = LANDSCAPES[item.scene];
-  const showVideo = !reduced && !videoFailed;
-
-  // Keep video playback synchronized cleanly without unmounting on text steps sharing the same video.
+function Film({ film, paused }: Pick<StageProps, "film" | "paused">) {
+  const ref = useRef<HTMLVideoElement>(null);
   useEffect(() => {
-    const vid = videoRef.current;
-    if (!vid || !showVideo) return;
-    if (paused) {
-      vid.pause();
-    } else {
-      const playPromise = vid.play();
-      if (playPromise && typeof playPromise.catch === "function") {
-        playPromise.catch(() => {
-          // Autoplay may be blocked by strict browser power policies; poster remains visible cleanly.
-        });
-      }
-    }
-  }, [paused, showVideo, item.videoSrc]);
-
-  // Fallback ambient light shimmer only when video is disabled (reduced motion / video load failure).
-  useEffect(() => {
-    if (showVideo) return;
-    const image = photo.current;
-    const canvas = lights.current;
-    if (paused || reduced || !image || !canvas) return;
-    let stop: (() => void) | undefined;
-    function start() {
-      if (image && canvas && image.naturalWidth) {
-        stop = animateLights(canvas, image, focus / 100, waterline);
-      }
-    }
-    if (image.complete) start();
-    else image.addEventListener("load", start);
-    return () => {
-      image.removeEventListener("load", start);
-      stop?.();
+    const video = ref.current;
+    if (!video) return;
+    const update = () => {
+      if (paused || document.hidden) video.pause();
+      else void video.play().catch(() => { /* Poster stays visible if autoplay is blocked. */ });
     };
-  }, [focus, paused, reduced, showVideo, waterline]);
+    update();
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      video.pause();
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [paused]);
 
   return (
-    <div className="landscape" data-landscape={item.scene}>
-      {/* Poster / fallback static landscape (visible immediately & if reduced-motion/video blocked) */}
-      <Image
-        ref={photo}
-        src={landscapeUrl(item.scene)}
-        alt=""
-        fill
-        unoptimized
-        loading="eager"
-        fetchPriority="high"
-        style={{ objectFit: "cover", objectPosition: `${focus}% 50%` }}
-        onError={(event) => {
-          const img = event.currentTarget;
-          if (img.getAttribute("src") !== GTC_CONFIG.panorama.url) {
-            img.src = GTC_CONFIG.panorama.url;
-          }
-        }}
-      />
-
-      {showVideo ? (
-        <video
-          ref={videoRef}
-          src={item.videoSrc}
-          poster={landscapeUrl(item.scene)}
-          muted
-          loop
-          playsInline
-          autoPlay
-          preload="auto"
-          onError={() => setVideoFailed(true)}
-          style={{ objectFit: "cover", objectPosition: `${focus}% 50%` }}
-          className="h-full w-full"
-        />
-      ) : null}
-
-      {!reduced && !showVideo ? <canvas ref={lights} /> : null}
-    </div>
+    <video ref={ref} muted playsInline loop preload="none" style={{ opacity: 0 }}
+      onPlaying={e => { e.currentTarget.style.opacity = "1"; }}
+      onError={e => { e.currentTarget.hidden = true; }}>
+      <source media="(max-width: 1023px) and (orientation: portrait)" src={`/videos/mobile/${film}.mp4`} type="video/mp4" />
+      <source src={films[film]} type="video/mp4" />
+    </video>
   );
 }
 
-export function GujaratStage({
-  phase,
-  freezeVideo = false,
-  reducedMotion,
-}: GujaratStageProps) {
-  const scene = resolveStageScene(phase);
-  const targetVideo = resolveStageVideo(phase);
-
-  const [layers, setLayers] = useState<StageLayerItem[]>(() => [
-    { key: targetVideo, scene, videoSrc: targetVideo },
-  ]);
-  const activeLayer = layers[layers.length - 1];
-
-  useEffect(() => {
-    if (activeLayer.videoSrc === targetVideo) return;
-    const rafId = window.requestAnimationFrame(() => {
-      const nextItem: StageLayerItem = {
-        key: targetVideo,
-        scene,
-        videoSrc: targetVideo,
-      };
-      setLayers((prev) => {
-        const current = prev[prev.length - 1];
-        if (reducedMotion || current.videoSrc === targetVideo) {
-          return [nextItem];
-        }
-        return [current, nextItem];
-      });
-    });
-    return () => window.cancelAnimationFrame(rafId);
-  }, [activeLayer.videoSrc, targetVideo, scene, reducedMotion]);
-
-  // Warm the browser cache for upcoming chapter videos cleanly
-  useEffect(() => {
-    if (reducedMotion) return;
-    const sequence: readonly string[] = [
-      VIDEO_ASSETS.review,
-      VIDEO_ASSETS.crown,
-      VIDEO_ASSETS.bracelet,
-      VIDEO_ASSETS.rotor,
-    ];
-    const idx = sequence.indexOf(targetVideo);
-    const nextVideo = idx >= 0 ? sequence[idx + 1] : undefined;
-    if (!nextVideo) return;
-    const link = document.createElement("link");
-    link.rel = "prefetch";
-    link.as = "video";
-    link.href = nextVideo;
-    document.head.appendChild(link);
-    return () => {
-      link.remove();
-    };
-  }, [targetVideo, reducedMotion]);
-
+export function GujaratStage({ film, scene, paused, reducedMotion }: StageProps) {
+  const stream = useSyncExternalStore(subscribe, canStream, () => false);
   return (
-    <div
-      className="gujarat-stage"
-      data-motion={reducedMotion ? "reduced" : "full"}
-      data-scene={scene}
-      data-video-src={targetVideo}
-      aria-hidden="true"
-      onAnimationEnd={(event) => {
-        if (event.animationName === "arrive") {
-          setLayers((prev) => [prev[prev.length - 1]]);
-        }
-      }}
-    >
+    <div className="gujarat-stage" aria-hidden="true" data-scene={scene} data-motion={reducedMotion ? "reduced" : "full"}>
       <div className="landscape-view">
-        {layers.map((item) => (
-          <StageLayer
-            key={item.key}
-            item={item}
-            paused={freezeVideo || activeLayer.key !== item.key}
-            reduced={reducedMotion}
-          />
-        ))}
+        <AnimatePresence initial={false}>
+          <motion.div className="landscape" key={film}
+            style={{
+              "--wide-poster": `url(/videos/posters/${film}.webp)`,
+              "--portrait-poster": `url(/videos/mobile/${film}.webp)`,
+            } as CSSProperties}
+            initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
+            transition={{ duration: reducedMotion ? 0 : 0.65, ease: "easeOut" }}>
+            {stream && !reducedMotion && <Film film={film} paused={paused} />}
+          </motion.div>
+        </AnimatePresence>
+        {!reducedMotion && <div className="landscape-light" />}
       </div>
-      <div className="landscape-light" />
     </div>
   );
 }

@@ -23,18 +23,6 @@
   background: radial-gradient(ellipse 24rem 21rem at var(--light-x, 74%) var(--light-y, 46%), #ffcf802b, transparent);
 }
 
-.landscape + .landscape {
-  animation: arrive 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-.gujarat-stage[data-motion="reduced"] .landscape + .landscape {
-  animation-duration: 1ms;
-}
-
-@keyframes arrive {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
 .gujarat-stage::after {
   content: "";
   background:
@@ -75,28 +63,44 @@
 .booking-world button:not(:disabled) { cursor: pointer; }
 .booking-layout :is(h1,h2) { text-wrap: balance; }
 .booking-layout { overflow-wrap: anywhere; }
-.booking-detail:has([data-glimpse-status="missing"]) {
-  align-self: flex-end;
-  margin-bottom: 2vh;
+.landscape { background-image: var(--wide-poster); background-size: cover; background-position: 75% center; }
+@media (max-width: 1023px) and (orientation: portrait) {
+  .landscape { background-image: var(--portrait-poster); background-position: center; }
 }
-.booking-detail [data-glimpse-status="missing"] { justify-content: end; }
+.landscape video { transition: opacity .35s; object-fit: cover; object-position: 75% center; }
+.booking-layout :is(input, button, [role=alert]) { scroll-margin-block: 5rem; }
+.booking-layout .journey-link {
+  min-height: 44px;
+  color: #f3d5aa;
+  text-decoration: underline;
+  text-underline-offset: 5px;
+  text-decoration-color: #c7a67b88;
+  font-size: .9rem;
+}
+.booking-world :focus-visible { outline: 2px solid #efc989; outline-offset: 4px; }
+.booking-layout .journey-link:hover { text-decoration-color: currentColor; }
+.booking-layout .journey-link:disabled { opacity: .55; }
 
 @media (max-width: 1023px) {
   .booking-layout {
-    flex-direction: column-reverse;
+    flex-direction: column;
     align-items: stretch;
-    justify-content: flex-start;
+    justify-content: center;
     gap: 1rem;
     max-width: 42rem;
-    padding-top: clamp(6rem, 22svh, 16rem);
+    padding-top: clamp(.75rem, 4svh, 3rem);
     padding-bottom: 4svh;
   }
-  .booking-detail { flex: none; }
-  .booking-detail:has([data-glimpse-status="missing"]) {
-    align-self: start;
-    margin: 0;
+  .booking-world:has([data-scene="opening"],[data-scene="preview"]) .booking-layout {
+    padding-top: clamp(8rem, 28svh, 17rem);
   }
-  .landscape-view { bottom: 20%; }
+  .landscape-view { bottom: 40%; }
+  .gujarat-stage[data-scene="preview"] .landscape-view { bottom: 33%; }
+  .gujarat-stage:not([data-scene="opening"],[data-scene="preview"]) .landscape-view { opacity: .52; }
+  .landscape video { object-position: center; }
+  .booking-layout section { gap: 1rem; }
+  .booking-layout section > :not(:last-child) { margin-block-end: 1rem; }
+  .booking-layout h1 { font-size: clamp(2rem, 8vw, 3rem); }
   .gujarat-stage::after {
     background: linear-gradient(180deg, #070b17a8, transparent 18%, #080b1614 30%, #080b16c9 49%, #080b16 79%);
   }
@@ -121,6 +125,26 @@
 }
 
 @media (max-height: 600px) and (max-width: 1023px) {
-  .booking-layout { padding-top: 2rem; }
+  .booking-world:has([data-scene]) .booking-layout { padding-top: 1rem; }
   .booking-world .gujarat-stage[data-scene]::after { background: #080b16bf; }
+}
+
+.check-line {
+  display: flex;
+  gap: .8rem;
+  align-items: flex-start;
+  padding: .65rem 0;
+  min-height: 44px;
+  cursor: pointer;
+}
+.check-line input {
+  accent-color: #e5c18f;
+  flex: none;
+  width: 1.2rem;
+  height: 1.2rem;
+  margin-top: .1rem;
+}
+.booking-layout [role=alert] { color: #ffcfb6; }
+@media (max-width: 1023px) and (orientation: landscape) {
+  .landscape video { object-position: 75% center; }
 }

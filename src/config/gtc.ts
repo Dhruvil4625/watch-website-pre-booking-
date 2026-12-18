@@ -3,13 +3,12 @@ import type { ReservationFormState, SceneId } from "@/types/reservation";
 /**
  * Core configuration for GTC (Gujarat Time Watch Company) pre-booking.
  * Commercial pricing and merchant approvals live server-side in `src/server/pricingService.ts`.
- * Product glimpse images live separately in `src/config/glimpses.ts`.
  */
 export const GTC_CONFIG = {
   brand: {
     shortName: "GTC",
     fullName: "Gujarat Time Watch Company",
-    location: "Surat, 2026, India",
+    location: "Surat, Gujarat, India",
     privacyEmail: "privacy@gtcwatches.in",
     logoUrl: "/brand/gtc-logo.png",
   },
@@ -17,17 +16,8 @@ export const GTC_CONFIG = {
     url: "/panoramas/gtc-panorama.jpg",
   },
   sceneOrder: [
-    "opening",
-    "name",
-    "about-age",
-    "contact-city",
-    "contact-email",
-    "contact-phone",
-    "billing-delivery",
-    "privacy",
-    "summary",
-    "verifying",
-    "success",
+    "opening", "preview", "name", "contact", "billing-delivery",
+    "summary", "verifying", "success",
   ] satisfies SceneId[],
   initialFormState: {
     firstName: "",

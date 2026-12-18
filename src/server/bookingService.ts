@@ -49,7 +49,7 @@ export function hashAccessToken(rawToken: string): string {
 
 function generateBookingReference(paymentMode: PaymentMode): string {
   const code = randomInt(100000, 999999);
-  const tag = paymentMode === "test" ? "TEST" : "2026";
+  const tag = paymentMode === "test" ? "TEST" : String(new Date().getUTCFullYear());
   return `GTC-${tag}-${code}`;
 }
 
@@ -68,9 +68,16 @@ export function extractTokenFromRequest(
     return auth.slice(7).trim();
   }
 
-  const url = new URL(request.url);
-  const queryToken = url.searchParams.get("token")?.trim();
-  return queryToken || null;
+  return null;
+}
+
+export function checkReviewedOffer(input: ValidatedBookingInput) {
+  const offer = getServerOfferSnapshot();
+  if (!offer.checkoutEnabled) throw new Error("CHECKOUT_UNAVAILABLE");
+  if (input.offerVersion !== offer.version || input.termsVersion !== offer.termsVersion) {
+    throw new Error("OFFER_CHANGED");
+  }
+  return offer;
 }
 
 export function createBookingRecord(input: ValidatedBookingInput): {
@@ -78,18 +85,7 @@ export function createBookingRecord(input: ValidatedBookingInput): {
   bookingToken: string;
   offerSnapshot: OfferSnapshot;
 } {
-  const offerSnapshot = getServerOfferSnapshot();
-  if (!offerSnapshot.amountDueNowPaise || offerSnapshot.amountDueNowPaise <= 0) {
-    throw new Error("Server offer amount is not configured.");
-  }
-
-  if (
-    input.termsVersion &&
-    input.termsVersion !== offerSnapshot.termsVersion
-  ) {
-    throw new Error("TERMS_VERSION_MISMATCH");
-  }
-
+  const offerSnapshot = checkReviewedOffer(input);
   const bookingId = randomUUID();
   const bookingToken = randomBytes(32).toString("base64url");
   const accessTokenHash = hashAccessToken(bookingToken);
@@ -210,7 +206,7 @@ export function getBookingDetailedStatus(booking: StoredBookingRow) {
       `SELECT razorpay_payment_id, status, failure_description
        FROM payment_attempts
        WHERE booking_id = ?
-       ORDER BY updated_at DESC
+       ORDER BY CASE WHEN status IN ('CAPTURED', 'REFUNDED') THEN 0 ELSE 1 END, updated_at DESC
        LIMIT 1`
     )
     .get(booking.id) as

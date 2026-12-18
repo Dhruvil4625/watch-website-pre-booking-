@@ -47,13 +47,14 @@ export async function reconcilePaymentCaptured(params: {
     if (!booking) {
       throw new Error("BOOKING_NOT_FOUND");
     }
-    if (booking.razorpay_order_id && booking.razorpay_order_id !== params.razorpayOrderId) {
+    if (booking.razorpay_order_id !== params.razorpayOrderId) {
       throw new Error("ORDER_MISMATCH");
     }
     if (params.amountPaise !== booking.amount_due_paise) {
       throw new Error("AMOUNT_MISMATCH");
     }
 
+    if (booking.booking_status === "REFUNDED") throw new Error("PAYMENT_REFUNDED");
     const existingAttempt = db
       .prepare("SELECT id FROM payment_attempts WHERE razorpay_payment_id = ?")
       .get(params.razorpayPaymentId) as { id: string } | undefined;
@@ -87,17 +88,12 @@ export async function reconcilePaymentCaptured(params: {
       );
     }
 
-    if (booking.booking_status !== "REFUNDED") {
-      db.prepare(
-        `UPDATE bookings
-         SET booking_status = 'CONFIRMED',
-             amount_paid_paise = ?,
-             razorpay_order_id = COALESCE(razorpay_order_id, ?),
-             updated_at = ?,
-             confirmed_at = COALESCE(confirmed_at, ?)
-         WHERE id = ?`
-      ).run(params.amountPaise, params.razorpayOrderId, now, now, booking.id);
-    }
+    db.prepare(
+      `UPDATE bookings
+       SET booking_status = 'CONFIRMED', amount_paid_paise = ?, updated_at = ?,
+           confirmed_at = COALESCE(confirmed_at, ?)
+       WHERE id = ? AND booking_status != 'CONFIRMED'`
+    ).run(params.amountPaise, now, now, booking.id);
 
     return db
       .prepare("SELECT * FROM bookings WHERE id = ?")
@@ -143,6 +139,9 @@ export function reconcilePaymentAuthorized(params: {
       .prepare("SELECT * FROM bookings WHERE id = ?")
       .get(params.bookingId) as unknown as StoredBookingRow | undefined;
     if (!booking) throw new Error("BOOKING_NOT_FOUND");
+    if (params.razorpayOrderId !== booking.razorpay_order_id || params.amountPaise !== booking.amount_due_paise) {
+      throw new Error("PAYMENT_MISMATCH");
+    }
 
     const existingAttempt = db
       .prepare("SELECT id, status FROM payment_attempts WHERE razorpay_payment_id = ?")

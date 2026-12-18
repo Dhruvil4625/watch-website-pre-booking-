@@ -3,6 +3,7 @@
 import { useId } from "react";
 
 interface CinematicInputProps {
+  name?: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -18,6 +19,7 @@ interface CinematicInputProps {
 }
 
 export function CinematicInput({
+  name,
   label,
   value,
   onChange,
@@ -47,6 +49,7 @@ export function CinematicInput({
       </label>
 
       <input
+        name={name}
         id={inputId}
         type={type}
         inputMode={inputMode}
@@ -68,12 +71,12 @@ export function CinematicInput({
       />
 
       {hint ? (
-        <p id={hintId} className="text-xs leading-relaxed text-[#8b8d9c]">
+        <p id={hintId} className="text-xs leading-relaxed text-[#c2beb6]">
           {hint}
         </p>
       ) : null}
 
-      <div aria-live="polite" className="min-h-5">
+      <div aria-live="polite" className="empty:hidden">
         {error ? (
           <p id={errorId} className="text-xs font-medium text-[#e5857b]">
             {error}

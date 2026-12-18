@@ -1,23 +1,8 @@
 export type SceneId =
-  | "opening"
-  | "name"
-  | "about-age"
-  | "contact-city"
-  | "contact-email"
-  | "contact-phone"
-  | "billing-delivery"
-  | "privacy"
-  | "summary"
-  | "verifying"
-  | "success";
+  | "opening" | "preview" | "name" | "contact" | "billing-delivery"
+  | "summary" | "verifying" | "success";
 
-export type AgeBracket =
-  | "18-24"
-  | "25-34"
-  | "35-44"
-  | "45-54"
-  | "55+"
-  | "under-18";
+export type AgeBracket = "18+" | "under-18";
 
 export type PaymentMode = "test" | "live";
 
@@ -41,6 +26,7 @@ export type BillingDocumentType =
   | "PREORDER_RECEIPT";
 
 export interface OfferSnapshot {
+  version: string;
   brandDisplayName: string;
   legalMerchantName: string;
   merchantAddress: string;
@@ -107,10 +93,13 @@ export interface BookingCreatePayload {
   privacyConsent: true;
   marketingConsent: boolean;
   termsAccepted: true;
-  termsVersion?: string;
+  termsVersion: string;
+  offerVersion: string;
 }
 
 export interface BookingCreateResponse {
+  code?: string;
+  revision?: string;
   ok: boolean;
   bookingId?: string;
   bookingReference?: string;
@@ -158,6 +147,10 @@ export interface VerifyPaymentResponse {
 }
 
 export interface BookingStatusResponse {
+  canRetry?: boolean;
+  hasOrder?: boolean;
+  details?: Omit<BookingCreatePayload, "privacyConsent" | "termsAccepted" | "offerVersion" | "termsVersion">;
+  revision?: string;
   ok: boolean;
   bookingId?: string;
   bookingReference?: string;
