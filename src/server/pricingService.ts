@@ -1,3 +1,5 @@
+import { DEPOSIT_PAISE } from "@/config/gtc";
+import { receiptTransport } from "@/server/mailConfig";
 import { createHash } from "node:crypto";
 import type { OfferSnapshot, PaymentMode } from "@/types/reservation";
 
@@ -40,14 +42,16 @@ export function getServerOfferSnapshot(): OfferSnapshot {
   const hsnCode = cleanEnv("GTC_PRODUCT_HSN");
   const productDescription = cleanEnv("GTC_PRODUCT_DESCRIPTION");
 
-  const rawBookingType = cleanEnv("GTC_BOOKING_TYPE");
-  const bookingType: OfferSnapshot["bookingType"] =
-    rawBookingType === "full_preorder" || rawBookingType === "advance_deposit"
-      ? rawBookingType
-      : "PENDING";
-
+  // The storefront only sells a deposit. Reject stale configuration instead of
+  // silently charging a different amount or treating it as the full price.
+  const bookingType = "advance_deposit";
+  const typeSetting = cleanEnv("GTC_BOOKING_TYPE");
+  const priceSetting = cleanEnv("GTC_FULL_PRICE_PAISE");
   const fullPricePaise = parsePositiveIntEnv("GTC_FULL_PRICE_PAISE");
-  const approvedDueNowPaise = parsePositiveIntEnv("GTC_AMOUNT_DUE_NOW_PAISE");
+  const depositSettings = ["GTC_AMOUNT_DUE_NOW_PAISE", ...(testMode ? ["GTC_TEST_DEPOSIT_PAISE"] : [])];
+  const depositValid = (!typeSetting || typeSetting === bookingType) &&
+    depositSettings.every(key => !cleanEnv(key) || parsePositiveIntEnv(key) === DEPOSIT_PAISE);
+  const totalValid = !!fullPricePaise && fullPricePaise > DEPOSIT_PAISE;
   const taxConfiguration = cleanEnv("GTC_TAX_CONFIG");
   const shippingConfiguration = cleanEnv("GTC_SHIPPING_CONFIG");
   const remainingBalanceTerms = cleanEnv("GTC_BALANCE_TERMS");
@@ -61,19 +65,17 @@ export function getServerOfferSnapshot(): OfferSnapshot {
   if (!merchantAddress) missingApprovals.push("GTC_MERCHANT_ADDRESS");
   if (!supportEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(supportEmail)) missingApprovals.push("GTC_SUPPORT_EMAIL");
   if (!productDescription) missingApprovals.push("GTC_PRODUCT_DESCRIPTION");
-  if (bookingType === "PENDING") missingApprovals.push("GTC_BOOKING_TYPE");
+  if (!depositValid) missingApprovals.push("GTC_DEPOSIT_CONFIGURATION");
   if (!fullPricePaise) missingApprovals.push("GTC_FULL_PRICE_PAISE");
-  if (!approvedDueNowPaise) missingApprovals.push("GTC_AMOUNT_DUE_NOW_PAISE");
+  if (requestedLive && !receiptTransport()) missingApprovals.push("GTC_RECEIPT_EMAIL");
   if (!deliveryEstimate) missingApprovals.push("GTC_DELIVERY_ESTIMATE");
   if (!refundCancellationPolicy) missingApprovals.push("GTC_REFUND_POLICY");
 
   if (!taxConfiguration) missingApprovals.push("GTC_TAX_CONFIG");
   if (!shippingConfiguration) missingApprovals.push("GTC_SHIPPING_CONFIG");
-  if (bookingType === "advance_deposit" && !remainingBalanceTerms) missingApprovals.push("GTC_BALANCE_TERMS");
+  if (!remainingBalanceTerms) missingApprovals.push("GTC_BALANCE_TERMS");
   if (termsVersion.length > 100 || /pending/i.test(termsVersion) || /pending/i.test(privacyNoticeVersion)) missingApprovals.push("GTC_APPROVED_VERSIONS");
-  const validAmounts = fullPricePaise && approvedDueNowPaise &&
-    (bookingType === "full_preorder" ? fullPricePaise === approvedDueNowPaise : fullPricePaise > approvedDueNowPaise);
-  if (!validAmounts) missingApprovals.push("GTC_CONSISTENT_TOTAL");
+  if (!totalValid) missingApprovals.push("GTC_CONSISTENT_TOTAL");
 
   const hasLiveKeys =
     Boolean(keyId?.startsWith("rzp_live_")) &&
@@ -87,13 +89,9 @@ export function getServerOfferSnapshot(): OfferSnapshot {
     requestedLive && hasLiveKeys && missingApprovals.length === 0;
   const paymentMode: PaymentMode = livePaymentsEnabled ? "live" : "test";
 
-  const testSamplePaise = parsePositiveIntEnv("GTC_TEST_DEPOSIT_PAISE") ?? 100000;
-  const amountDueNowPaise = approvedDueNowPaise ?? (testMode ? testSamplePaise : null);
-  const isTestSampleAmount = testMode && !approvedDueNowPaise;
   const hasTestKeys = Boolean(keyId?.startsWith("rzp_test_") && keySecret && webhookSecret && keySecret !== webhookSecret);
   const razorpayConfigured = livePaymentsEnabled || (testMode && hasTestKeys);
-  const checkoutEnabled = razorpayConfigured && !!amountDueNowPaise &&
-    (!fullPricePaise || (bookingType === "full_preorder" ? amountDueNowPaise === fullPricePaise : amountDueNowPaise < fullPricePaise));
+  const checkoutEnabled = razorpayConfigured && depositValid && (totalValid || (testMode && !priceSetting));
 
   const snapshot: Omit<OfferSnapshot, "version"> = {
     brandDisplayName: "GTC",
@@ -106,10 +104,10 @@ export function getServerOfferSnapshot(): OfferSnapshot {
       productDescription ??
       "GTC Launch Edition",
     currency: "INR",
-    bookingType: bookingType === "PENDING" ? "advance_deposit" : bookingType,
-    fullPricePaise,
-    amountDueNowPaise,
-    isTestSampleAmount,
+    bookingType,
+    fullPricePaise: totalValid ? fullPricePaise : null,
+    amountDueNowPaise: DEPOSIT_PAISE,
+    isTestSampleAmount: testMode,
     quantity: 1,
     taxConfiguration:
       taxConfiguration ?? "PENDING_FOUNDER_APPROVAL (Awaiting accountant tax confirmation)",

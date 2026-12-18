@@ -7,6 +7,13 @@ const file = join(process.env.GTC_TEST_DATA_DIR, "provider.json");
 const original = globalThis.fetch;
 globalThis.fetch = async (input, options) => {
   const url = new URL(typeof input === "string" ? input : input.url);
+  if (url.hostname === "receipt.example.invalid") {
+    const data = JSON.parse(readFileSync(file));
+    const payload = JSON.parse(options.body);
+    data.emails.push({ ...payload, key: options.headers["Idempotency-Key"] });
+    writeFileSync(file, JSON.stringify(data));
+    return Response.json({ ok: !data.emailFailure }, { status: data.emailFailure ? 503 : 200 });
+  }
   if (url.hostname !== "api.razorpay.com" && url.hostname !== "api.resend.com") {
     return original(input, options);
   }

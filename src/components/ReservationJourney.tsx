@@ -5,7 +5,7 @@ import { Volume2, VolumeX } from "lucide-react";
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { AnimatedHeadline } from "./AnimatedHeadline";
 import { BackButton } from "./BackButton";
-import { BookingOffer, LaunchSignup, PrivacyNotice, Support } from "./BookingOffer";
+import { BookingOffer, PrivacyNotice, Support } from "./BookingOffer";
 import { ChoiceCards } from "./ChoiceCards";
 import { CinematicInput } from "./CinematicInput";
 import { CinematicTitleOverlay } from "./CinematicTitleOverlay";
@@ -14,13 +14,13 @@ import { ExperienceShell } from "./ExperienceShell";
 import { GujaratStage } from "./GujaratStage";
 import { QuestionScene } from "./QuestionScene";
 import { SubmissionSuccess } from "./SubmissionSuccess";
-import { GTC_CONFIG } from "@/config/gtc";
+import { DEPOSIT_PAISE } from "@/config/gtc";
 import { details, titles, TITLE_AUDIO_URL, type Detail } from "@/config/scenes";
 import { preloadTitleAudio, unlockTitleAudioContext } from "@/lib/title-audio";
 import { useMotionOverride, useOsReducedMotion, useReservationDraft } from "@/lib/client-stores";
 import { useCheckout } from "@/lib/use-booking";
 import { AGE_BRACKET_OPTIONS, formatInrFromPaise, validateFields, type FieldErrors } from "@/lib/validation";
-import type { OfferSnapshot, ReservationFormState, SceneId } from "@/types/reservation";
+import type { ReservationFormState, SceneId } from "@/types/reservation";
 
 const steps: SceneId[] = ["preview", "name", "contact", "billing-delivery", "summary"];
 type Question = "name" | "contact" | "billing-delivery";
@@ -40,7 +40,6 @@ export function ReservationJourney() {
   const reduced = motionOverride ?? osReduced;
   const [focused, setFocused] = useState(false);
   const [sound, setSound] = useState(false);
-  const [previewing, setPreviewing] = useState(false);
   const [mode, setMode] = useState<Mode>("direct");
   const [title, setTitle] = useState<keyof typeof titles | null>(null);
   const [detail, setDetail] = useState<Detail>(details[0]);
@@ -50,23 +49,10 @@ export function ReservationJourney() {
   const started = useRef(0);
   const alert = useRef<HTMLParagraphElement>(null);
   const checkout = useCheckout(updateDraft, () => track("payment_failed", scene, mode, started.current));
-  const { offer: serverOffer, ready, busy, notice, offline, restart } = checkout;
-  const canPreview = process.env.NODE_ENV === "development" && ready && !offline &&
-    !!serverOffer && !serverOffer.checkoutEnabled && !form.bookingId;
-  const preview = canPreview && previewing;
-  // Only the display uses these values. The checkout hook keeps the original
-  // server offer, with checkout disabled, throughout a local walkthrough.
-  const offer: OfferSnapshot | undefined = preview ? {
-    ...serverOffer, paymentMode: "test", isTestSampleAmount: true, bookingType: "advance_deposit",
-    amountDueNowPaise: 100000, fullPricePaise: 500000, productDescription: "GTC Launch Edition",
-    remainingBalanceTerms: "Pay the remaining ₹4,000 before dispatch.",
-    deliveryEstimate: "6–8 weeks after the reveal, within India.",
-    refundCancellationPolicy: "Cancel before dispatch for a full refund.",
-    taxConfiguration: "Included in the total.", shippingConfiguration: "Standard delivery included.",
-    supportEmail: "support@example.invalid", legalMerchantName: GTC_CONFIG.brand.fullName,
-    merchantAddress: GTC_CONFIG.brand.location,
-  } : serverOffer;
-  const enabled = preview || (!!serverOffer?.checkoutEnabled && !offline);
+  const { offer, ready, busy, notice, offline, restart } = checkout;
+  const canPay = !!offer?.checkoutEnabled && offer.amountDueNowPaise === DEPOSIT_PAISE &&
+    offer.bookingType === "advance_deposit" && !offline && !restart;
+  const deposit = formatInrFromPaise(DEPOSIT_PAISE);
   const reviewing = scene === "summary";
   const refunded = form.bookingStatus === "REFUNDED";
   const step = steps.indexOf(scene) + 1;
@@ -129,7 +115,7 @@ export function ReservationJourney() {
   }
 
   function submit() {
-    if (reviewing && (previewing || !enabled)) return;
+    if (reviewing && !canPay) return;
     const issues = validateFields(scene, form);
     setErrors(issues);
     if (Object.keys(issues).length) {
@@ -169,12 +155,18 @@ export function ReservationJourney() {
 
   const message = notice && <p ref={alert} tabIndex={-1} role="alert"
     className="rounded-lg border border-[#e8ae85aa] bg-[#261c1a] p-4 text-sm leading-relaxed text-[#ffe4d1]">{notice}</p>;
-  const unavailable = offline ? (
-    <div role="alert" className="space-y-2">
-      <p>We couldn’t load the current offer. Your details are still here.</p>
-      <button type="button" className="journey-link" onClick={() => void checkout.refresh()}>Try again</button>
+  const availability = !canPay && !restart && (
+    <div className="space-y-1 text-sm leading-relaxed text-[#f3d5aa]">
+      <p role="status">{offline
+        ? "We couldn’t load the offer. You can continue and check again before paying."
+        : reviewing ? "Payments are unavailable. Your details are still here. No watch has been reserved."
+          : "Payments are unavailable. You can explore all five steps with sample details."}</p>
+      {(offline || reviewing) && <button type="button" className="journey-link" onClick={() => {
+        go(scene, { privacyConsent: false, termsAccepted: false });
+        void checkout.refresh();
+      }}>Check availability</button>}
     </div>
-  ) : <LaunchSignup reduced={reduced} />;
+  );
 
   function review(label: string, section: Question, text: string) {
     return (
@@ -191,13 +183,13 @@ export function ReservationJourney() {
         headline={<>A first glimpse <em>of GTC.</em></>}
         subheadline="From the stepwell of Modhera to the mountains on our rotor. Explore the details before the full watch is revealed at launch." />
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-        <ContinueButton label={enabled ? "Explore the story" : "Explore the details"} onClick={() => enter(true)} disabled={!ready} reducedMotion={reduced} />
-        {ready && !offline && <button type="button" className="journey-link" onClick={() => enter(false)}>
-          {enabled ? "Go to pre-booking" : "Notify me at launch"}
+        <ContinueButton label="Begin pre-booking" onClick={() => enter(true)} disabled={!ready} reducedMotion={reduced} />
+        {ready && !reduced && mode !== "skipped" && <button type="button" className="journey-link" onClick={() => enter(false)}>
+          Skip intro
         </button>}
-        {previewButton}
       </div>
       {!ready && <p role="status">Checking availability…</p>}
+      {ready && <p className="text-sm text-[#f3d5aa]">{deposit} deposit at the final step{!canPay ? " · Payments currently unavailable" : offer?.paymentMode === "test" ? " · Test mode" : ""}</p>}
       {!reduced && mode !== "skipped" && <button type="button" aria-pressed={sound}
         className="inline-flex min-h-11 items-center gap-2 text-sm text-[#f3d5aa]" onClick={toggleSound}>
         {sound ? <Volume2 size={17} /> : <VolumeX size={17} />} Sound {sound ? "on" : "off"}
@@ -210,10 +202,9 @@ export function ReservationJourney() {
         {details.map(item => <button key={item.id} type="button" aria-pressed={item === detail} onClick={() => setDetail(item)}
           className="min-h-11 flex-1 rounded-full px-2 transition-colors aria-pressed:bg-[#e6c595] aria-pressed:text-[#101623]">{item.name}</button>)}
       </div>
-      {enabled && offer ? <>
-        <BookingOffer offer={offer} preview={preview} />
-        <ContinueButton label="Start pre-booking" onClick={() => go("name")} reducedMotion={reduced} />
-      </> : <>{previewButton}{unavailable}</>}
+      <BookingOffer offer={offline ? undefined : offer} />
+      {availability}
+      <ContinueButton label="Continue to your details" onClick={() => go("name")} reducedMotion={reduced} />
       <div><BackButton onClick={back} reducedMotion={reduced} /></div>
     </>;
 
@@ -248,7 +239,7 @@ export function ReservationJourney() {
         </>}
         {scene === "contact" && <>
           <AnimatedHeadline id={heading} personalizedName={`Welcome, ${form.firstName.trim()}.`} headline="How can we reach you?"
-            subheadline="We use your email for the receipt and booking updates. Your phone number helps us resolve delivery questions." reducedMotion={reduced} />
+            subheadline="We’ll send your PDF receipt and booking updates to this email. Your phone number helps us resolve delivery questions." reducedMotion={reduced} />
           {field("email", "Email address", "email", { type: "email", inputMode: "email", maxLength: 120 })}
           {field("phone", "Phone number", "tel", { type: "tel", inputMode: "tel", maxLength: 24 })}
           <p className="text-sm leading-relaxed">Marketing is optional. Read our <PrivacyNotice />.</p>
@@ -269,8 +260,9 @@ export function ReservationJourney() {
             {review("Contact details", "contact", `${form.email} · ${form.phone}`)}
             {review("Delivery address", "billing-delivery", `${form.addressLine1}, ${form.city}, ${form.state} ${form.postalCode}, India`)}
           </div>
-          {enabled && offer ? <>
-            <BookingOffer offer={offer} preview={preview} />
+          <BookingOffer offer={offline ? undefined : offer} />
+          {availability}
+          {(canPay || restart) && <>
             {restart ? <button type="button" className="journey-link" onClick={() => { checkout.reset(); go("summary", { bookingReference: "", bookingId: "", bookingToken: "", privacyConsent: false, termsAccepted: false }); }}>
               Start a fresh review
             </button> : <div className="space-y-2 text-sm leading-relaxed">
@@ -289,12 +281,12 @@ export function ReservationJourney() {
                 Send me occasional news from GTC (optional).
               </label>
             </div>}
-          </> : null}
+          </>}
         </>}
         <div className="flex flex-wrap items-center gap-3">
-          {scene === "summary" ? (enabled && offer?.amountDueNowPaise && !restart ?
-            <ContinueButton type="submit" label={`${offer.paymentMode === "test" ? "Test payment" : "Pay"} ${formatInrFromPaise(offer.amountDueNowPaise)}`}
-              disabled={previewing} loading={busy} reducedMotion={reduced} /> : null) :
+          {reviewing ? (!restart &&
+            <ContinueButton type="submit" label={`${canPay && offer?.paymentMode === "test" ? "Test payment" : "Pay"} ${deposit} deposit`}
+              disabled={!canPay} loading={busy} reducedMotion={reduced} />) :
             <ContinueButton type="submit" label={editing ? "Save changes" : scene === "billing-delivery" ? "Review pre-booking" : "Continue"}
               disabled={scene === "name" && form.ageBracket === "under-18"} reducedMotion={reduced} />}
           <BackButton label={editing ? "Cancel" : "Back"} onClick={back} reducedMotion={reduced} />
@@ -303,16 +295,9 @@ export function ReservationJourney() {
     </form>;
   }
 
-  const previewButton = canPreview && !previewing && (
-    <button type="button" className="journey-link" onClick={() => {
-      setPreviewing(true);
-      enter(true);
-    }}>Preview all 5 steps</button>
-  );
-
   return (
     <MotionConfig reducedMotion={reduced ? "always" : "never"}>
-      <ExperienceShell currentStep={step} totalSteps={steps.length} showProgress={step > 0 && enabled}
+      <ExperienceShell currentStep={step} totalSteps={steps.length} showProgress={step > 0}
         reducedMotion={reduced} isOsMotionDefault={motionOverride === null && osReduced}
         isInputFocused={focused} onInputFocusChange={setFocused} onToggleReducedMotion={() => setMotion(!reduced)}
         inertBackground={!!title} onBrandClick={() => {
@@ -322,20 +307,7 @@ export function ReservationJourney() {
         }}
         stageSlot={<GujaratStage scene={scene} film={film} paused={focused || busy || !!title} reducedMotion={reduced} />}>
         <QuestionScene sceneKey={scene} labelledBy={heading} reducedMotion={reduced}>
-          {preview && !title && (
-            <div className="flex flex-wrap items-center gap-x-4 text-sm text-[#f3d5aa]">
-              <span>Local preview · Use sample details · Payments off</span>
-              <button type="button" className="journey-link" onClick={() => {
-                setPreviewing(false);
-                setEditing(null);
-                setMode("direct");
-                closingPlayed.current = false;
-                go("opening", GTC_CONFIG.initialFormState);
-              }}>Exit preview</button>
-            </div>
-          )}
           {!title && content()}
-          {reviewing && !enabled && unavailable}
         </QuestionScene>
       </ExperienceShell>
       {title && <CinematicTitleOverlay config={titles[title]} soundEnabled={sound} onToggleSound={toggleSound}

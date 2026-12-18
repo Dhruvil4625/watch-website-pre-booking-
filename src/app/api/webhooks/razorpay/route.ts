@@ -169,24 +169,15 @@ export async function POST(request: Request) {
         orderEntity.currency !== "INR" || orderEntity.amount !== booking.amount_due_paise)) {
       throw new Error("Order does not match booking");
     }
-    if (eventType === "payment.captured" && paymentEntity && booking) {
+    if (booking && (eventType === "payment.captured" || eventType === "order.paid")) {
+      if (!paymentEntity?.id || paymentEntity.status !== "captured" ||
+          (eventType === "order.paid" && (!orderEntity || orderEntity.status !== "paid" ||
+            orderEntity.amount_paid !== booking.amount_due_paise))) {
+        throw new Error("Missing capture confirmation");
+      }
       await reconcilePaymentCaptured({
         bookingId: booking.id,
         razorpayOrderId: paymentEntity.order_id,
-        razorpayPaymentId: paymentEntity.id,
-        amountPaise: paymentEntity.amount,
-        currency: paymentEntity.currency,
-        verifiedVia: "webhook",
-      });
-    } else if (
-      eventType === "order.paid" &&
-      orderEntity &&
-      paymentEntity &&
-      booking
-    ) {
-      await reconcilePaymentCaptured({
-        bookingId: booking.id,
-        razorpayOrderId: orderEntity.id,
         razorpayPaymentId: paymentEntity.id,
         amountPaise: paymentEntity.amount,
         currency: paymentEntity.currency,

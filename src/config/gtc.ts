@@ -1,5 +1,8 @@
 import type { ReservationFormState, SceneId } from "@/types/reservation";
 
+// The pre-booking deposit is ₹1,000. All payment APIs use integer paise.
+export const DEPOSIT_PAISE = 100_000;
+
 /**
  * Core configuration for GTC (Gujarat Time Watch Company) pre-booking.
  * Commercial pricing and merchant approvals live server-side in `src/server/pricingService.ts`.

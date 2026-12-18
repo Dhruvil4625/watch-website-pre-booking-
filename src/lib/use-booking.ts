@@ -5,6 +5,7 @@ import {
   clearOpaqueBookingRecovery, readOpaqueBookingRecovery, saveOpaqueBookingRecovery,
   type OpaqueBookingSession, type ReservationDraft,
 } from "./client-stores";
+import { DEPOSIT_PAISE } from "@/config/gtc";
 import { loadRazorpayCheckoutScript } from "./razorpay-client";
 import type {
   BookingCreateResponse, BookingStatusResponse, CreateOrderResponse,
@@ -127,7 +128,8 @@ export function useCheckout(update: Update, reportFailure: () => void) {
   }
 
   async function pay(form: ReservationFormState) {
-    if (lock.current || restart || !offer?.checkoutEnabled || !form.termsAccepted || !form.privacyConsent) return;
+    if (lock.current || restart || offline || !offer?.checkoutEnabled || !form.termsAccepted || !form.privacyConsent ||
+        offer.bookingType !== "advance_deposit" || offer.amountDueNowPaise !== DEPOSIT_PAISE) return;
     lock.current = true;
     setBusy(true);
     setNotice("");
@@ -178,7 +180,7 @@ export function useCheckout(update: Update, reportFailure: () => void) {
       const order = await api<CreateOrderResponse>("payments/create-order", session, {
         bookingId: session.bookingId, revision: session.revision, offerVersion: offer.version,
       });
-      if (!order.ok || !order.keyId || !order.orderId || order.amountPaise !== offer.amountDueNowPaise ||
+      if (!order.ok || !order.keyId || !order.orderId || order.amountPaise !== DEPOSIT_PAISE ||
           order.currency !== "INR" || order.paymentMode !== offer.paymentMode) {
         return await recover(session, order.error || changed, true);
       }
@@ -204,7 +206,7 @@ export function useCheckout(update: Update, reportFailure: () => void) {
       };
       const gateway = new window.Razorpay({
         key: order.keyId, order_id: order.orderId, amount: order.amountPaise, currency: order.currency,
-        name: "Gujarat Time Watch Company", description: order.bookingReference,
+        name: "Gujarat Time Watch Company", description: `Watch pre-booking deposit · ${order.bookingReference}`,
         prefill: order.prefill, theme: { color: "#805e36" },
         handler: finish, modal: { ondismiss: () => void finish() }, retry: { enabled: false },
       });

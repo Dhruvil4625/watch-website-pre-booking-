@@ -54,10 +54,18 @@ export async function reconcilePaymentCaptured(params: {
       throw new Error("AMOUNT_MISMATCH");
     }
 
+    if (!params.razorpayPaymentId?.trim()) throw new Error("PAYMENT_ID_REQUIRED");
     if (booking.booking_status === "REFUNDED") throw new Error("PAYMENT_REFUNDED");
     const existingAttempt = db
-      .prepare("SELECT id FROM payment_attempts WHERE razorpay_payment_id = ?")
-      .get(params.razorpayPaymentId) as { id: string } | undefined;
+      .prepare("SELECT id, booking_id, razorpay_order_id, status FROM payment_attempts WHERE razorpay_payment_id = ?")
+      .get(params.razorpayPaymentId) as { id: string; booking_id: string; razorpay_order_id: string; status: string } | undefined;
+    if (existingAttempt && (existingAttempt.booking_id !== booking.id ||
+        existingAttempt.razorpay_order_id !== params.razorpayOrderId || existingAttempt.status === "REFUNDED")) {
+      throw new Error("PAYMENT_MISMATCH");
+    }
+    if (booking.booking_status === "CONFIRMED" && existingAttempt?.status !== "CAPTURED") {
+      throw new Error("ALREADY_PAID");
+    }
 
     if (existingAttempt) {
       db.prepare(

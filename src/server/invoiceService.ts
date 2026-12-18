@@ -136,6 +136,9 @@ export async function ensureBillingDocumentForPayment(
       .prepare("SELECT * FROM billing_documents WHERE payment_id = ?")
       .get(paymentId) as unknown as BillingDocumentRecord | undefined;
     if (existing) {
+      if (existing.booking_id !== booking.id || existing.amount_paise !== amountPaise) {
+        throw new Error("RECEIPT_MISMATCH");
+      }
       return existing;
     }
 

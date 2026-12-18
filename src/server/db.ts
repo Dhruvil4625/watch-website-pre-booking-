@@ -145,6 +145,11 @@ export function getDb(): DatabaseSync {
   db.exec("PRAGMA busy_timeout = 5000;");
   db.exec("PRAGMA foreign_keys = ON;");
   db.exec(SCHEMA_SQL);
+  // A lease prevents the verify route and the webhook from mailing the same
+  // receipt at once, including when Next loads them in separate workers.
+  if (!db.prepare("SELECT 1 FROM pragma_table_info('notifications') WHERE name='attempt_at'").get()) {
+    db.exec("ALTER TABLE notifications ADD COLUMN attempt_at TEXT");
+  }
 
   globalThis.__gtcSqliteDb = { path: dbPath, instance: db };
   return db;

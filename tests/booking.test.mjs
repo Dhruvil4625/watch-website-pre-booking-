@@ -34,7 +34,7 @@ async function fixture(t, configured = true) {
     }
   }
   t.after(async () => { await stop(); rmSync(dir, { recursive: true, force: true }); });
-  async function start(due = "100000") {
+  async function start(full = "500000", extra = {}) {
     await stop();
     const port = 19000 + Math.floor(Math.random() * 12000);
     base = `http://127.0.0.1:${port}/api/`;
@@ -44,14 +44,15 @@ async function fixture(t, configured = true) {
       env: {
         PATH: process.env.PATH, HOME: process.env.HOME, NEXT_TELEMETRY_DISABLED: "1",
         GTC_TEST_DATA_DIR: dir, INVOICE_STORAGE_DIR: documents, DATABASE_PATH: dbPath,
-        PAYMENT_MODE: "test", LIVE_PAYMENTS_ENABLED: "false", GTC_TEST_DEPOSIT_PAISE: due,
-        GTC_AMOUNT_DUE_NOW_PAISE: "", GTC_FULL_PRICE_PAISE: "500000", GTC_BOOKING_TYPE: "advance_deposit",
+        PAYMENT_MODE: "test", LIVE_PAYMENTS_ENABLED: "false", GTC_TEST_DEPOSIT_PAISE: "",
+        GTC_AMOUNT_DUE_NOW_PAISE: "", GTC_FULL_PRICE_PAISE: full, GTC_BOOKING_TYPE: "advance_deposit",
         GTC_REFUND_POLICY: "This is a long cancellation policy. ".repeat(8) + "End of policy.",
         RAZORPAY_API_BASE_URL: "https://api.razorpay.com/v1",
         RAZORPAY_KEY_ID: configured ? "rzp_test_" + secret() : "",
         RAZORPAY_KEY_SECRET: key, RAZORPAY_WEBHOOK_SECRET: webhook,
-        GMAIL_USER: "", GMAIL_APP_PASSWORD: "", EMAIL_WEBHOOK_URL: "", GOOGLE_SHEETS_WEBHOOK_URL: "",
-        NEXT_PUBLIC_SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "",
+        GMAIL_USER: "", GMAIL_APP_PASSWORD: "", EMAIL_WEBHOOK_URL: "https://receipt.example.invalid/confirmation",
+        EMAIL_WEBHOOK_SECRET: secret(), SMTP_HOST: "", SMTP_USER: "", SMTP_PASS: "", GOOGLE_SHEETS_WEBHOOK_URL: "",
+        NEXT_PUBLIC_SUPABASE_URL: "", SUPABASE_SERVICE_ROLE_KEY: "", NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "", ...extra,
       },
     });
     for (let i = 0; i < 120; i++) {
@@ -69,7 +70,14 @@ async function fixture(t, configured = true) {
   const send = async (...args) => (await request(...args)).json();
   const offer = await start();
   const payload = { ...customer, termsVersion: offer.termsVersion, offerVersion: offer.version };
-  return { offer, start, send, request, read, save, key, payload, documents, dbPath };
+  const event = (id, kind, payment, secret = webhook) => {
+    const body = JSON.stringify({ event: kind, payload: { payment: { entity: payment } } });
+    return fetch(base + "webhooks/razorpay", { method: "POST", body, headers: {
+      "x-razorpay-event-id": id,
+      "x-razorpay-signature": createHmac("sha256", secret).update(body).digest("hex"),
+    } });
+  };
+  return { offer, start, send, request, read, save, key, payload, documents, dbPath, event };
 }
 
 test("unavailable checkout accepts only consenting adults on the separate launch list", async t => {
@@ -90,7 +98,7 @@ test("unavailable checkout accepts only consenting adults on the separate launch
 test("reviewed offer survives restarts and rejects repricing before checkout", async t => {
   const { send, start, payload, read } = await fixture(t);
   const booking = await send("bookings", payload);
-  const offer = await start("120000");
+  const offer = await start("600000");
   assert.notEqual(offer.version, payload.offerVersion);
   assert.equal((await send("bookings", payload)).code, "OFFER_CHANGED");
   const { bookingId, bookingToken, revision } = booking;
@@ -98,13 +106,19 @@ test("reviewed offer survives restarts and rejects repricing before checkout", a
   assert.equal((await startOrder(payload.offerVersion, revision)).code, "OFFER_CHANGED");
   assert.equal(read().count, 0);
   const updated = await send("bookings", { ...payload, bookingId, revision, offerVersion: offer.version }, bookingToken, "PATCH");
-  assert.equal((await startOrder(offer.version, updated.revision)).amountPaise, 120000);
+  assert.equal((await startOrder(offer.version, updated.revision)).amountPaise, 100000);
+  const invalid = await start("600000", { GTC_AMOUNT_DUE_NOW_PAISE: "120000" });
+  assert.equal(invalid.amountDueNowPaise, 100000);
+  assert.equal(invalid.checkoutEnabled, false);
+  assert.equal((await send("bookings", { ...payload, offerVersion: invalid.version })).code, "CHECKOUT_UNAVAILABLE");
 });
 
 test("customer form, failed attempt, corrected retry, capture, private Gujarati receipt and recovery", async t => {
   const { offer, send, request, read, save, key, payload, documents, dbPath, start } = await fixture(t);
   assert.equal(offer.checkoutEnabled, true);
-  for (const bad of [{ ageBracket: "under-18" }, { privacyConsent: false }, { termsAccepted: false },
+  assert.equal(offer.amountDueNowPaise, 100000);
+  assert.equal(offer.bookingType, "advance_deposit");
+  for (const bad of [{ amountDueNowPaise: 1 }, { ageBracket: "under-18" }, { privacyConsent: false }, { termsAccepted: false },
     { postalCode: "1234" }, { postalCode: "012345" }, { termsVersion: "wrong" }, { phone: "abc9876543210" }]) {
     assert.equal((await send("bookings", { ...payload, ...bad })).ok, false);
   }
@@ -149,6 +163,8 @@ test("customer form, failed attempt, corrected retry, capture, private Gujarati 
   assert.equal((await verify(paid)).status, "CAPTURE_PENDING");
   const pending = await status();
   assert.equal(pending.canRetry, false);
+  assert.equal(read().emails.length, 0);
+  assert.equal(pending.documentNumber, null);
   assert.equal((await patch(pending.revision, bookingToken)).ok, false);
   assert.equal((await order(pending.revision)).ok, false);
 
@@ -167,6 +183,16 @@ test("customer form, failed attempt, corrected retry, capture, private Gujarati 
   assert.equal(pdf.headers.get("content-type"), "application/pdf");
   const bytes = Buffer.from(await pdf.arrayBuffer());
   assert.match(bytes.toString("latin1"), /NotoSansGujarati/);
+  assert.equal(recovered.notificationStatus, "SENT");
+  const { emails } = read();
+  assert.equal(emails.length, 1);
+  assert.equal(emails[0].to, "corrected@example.invalid");
+  assert.match(emails[0].subject, /deposit receipt/);
+  assert.match(emails[0].text, /₹1,000/);
+  assert.ok(emails[0].text.includes(recovered.documentNumber));
+  assert.equal(emails[0].attachments[0].contentType, "application/pdf");
+  assert.equal(emails[0].attachments[0].filename, recovered.documentNumber + ".pdf");
+  assert.ok(bytes.equals(Buffer.from(emails[0].attachments[0].contentBase64, "base64")));
   const result = spawnSync("pdftotext", ["-", "-"], { input: bytes, encoding: "utf8" });
   if (!result.error) {
     for (const text of ["મીરા", "સુરત", "ગુજરાત", "End of policy."]) assert.ok(result.stdout.includes(text), result.stdout);
@@ -193,4 +219,61 @@ test("customer form, failed attempt, corrected retry, capture, private Gujarati 
   const resultAfterClose = await send("bookings/" + lost.bookingId + "/status", null, lost.bookingToken);
   assert.equal(resultAfterClose.bookingStatus, "CONFIRMED");
   assert.equal(resultAfterClose.razorpayPaymentId, "pay_no_callback");
+});
+
+test("signed capture confirms once, even when the email provider needs a retry", async t => {
+  const { send, request, read, save, event, payload, offer } = await fixture(t);
+  const { bookingId, bookingToken, revision } = await send("bookings", payload);
+  const order = await send("payments/create-order", { bookingId, revision, offerVersion: offer.version }, bookingToken);
+  const payment = { id: "pay_receipt", order_id: order.orderId, amount: 100000, currency: "INR", status: "captured" };
+  const path = "bookings/" + bookingId;
+  const status = () => send(path + "/status", null, bookingToken);
+  assert.equal((await event("bad", "payment.captured", payment, "wrong")).status, 401);
+  assert.equal((await event("short", "payment.captured", { ...payment, amount: 999 })).ok, false);
+  assert.equal((await event("early", "payment.captured", { ...payment, status: "authorized" })).ok, false);
+  assert.equal((await status()).documentReady, false);
+  assert.equal(read().emails.length, 0);
+  save({ ...read(), emailFailure: true });
+  assert.equal((await event("valid", "payment.captured", payment)).ok, true);
+  const confirmed = await status();
+  assert.equal(confirmed.bookingStatus, "CONFIRMED");
+  assert.equal(confirmed.notificationStatus, "FAILED");
+  assert.equal(confirmed.amountPaidPaise, 100000);
+  assert.equal(confirmed.documentType, "ADVANCE_PAYMENT_RECEIPT");
+  assert.equal((await request(path + "/document", {})).status, 401);
+  assert.equal((await request(path + "/document", null, bookingToken)).status, 200);
+  save({ ...read(), emailFailure: false });
+  const retry = () => send(path + "/document", { email: "someone-else@example.invalid" }, bookingToken);
+  await Promise.all([retry(), retry()]);
+  assert.equal((await status()).notificationStatus, "SENT");
+  assert.equal((await retry()).ok, true);
+  assert.equal((await event("valid", "payment.captured", payment)).ok, true);
+  assert.equal((await event("repeat", "payment.captured", payment)).ok, true);
+  const { emails } = read();
+  assert.equal(emails.length, 2);
+  assert.equal(emails[1].to, customer.email);
+  assert.equal(emails[1].key, emails[0].key);
+  assert.equal(emails[1].attachments[0].contentBase64, emails[0].attachments[0].contentBase64);
+  assert.equal((await status()).documentNumber, confirmed.documentNumber);
+});
+
+test("live offer requires approved terms, the exact deposit and a receipt provider", async t => {
+  const { start } = await fixture(t);
+  // Synthetic keys exercise only the local, read-only offer endpoint.
+  const settings = {
+    PAYMENT_MODE: "live", LIVE_PAYMENTS_ENABLED: "true", RAZORPAY_KEY_ID: "rzp_live_" + secret(),
+    GTC_LEGAL_MERCHANT_NAME: "Sample", GTC_MERCHANT_ADDRESS: "Example Lane",
+    GTC_SUPPORT_EMAIL: "sample@example.invalid", GTC_PRODUCT_DESCRIPTION: "Test watch",
+    GTC_DELIVERY_ESTIMATE: "Sample delivery", GTC_TAX_CONFIG: "Sample tax", GTC_SHIPPING_CONFIG: "Sample shipping",
+    GTC_BALANCE_TERMS: "Sample balance", GTC_TERMS_VERSION: "v1", GTC_PRIVACY_VERSION: "v1",
+  };
+  const noMail = await start("600000", { ...settings, EMAIL_WEBHOOK_URL: "" });
+  assert.equal(noMail.checkoutEnabled, false);
+  assert.ok(noMail.missingApprovals.includes("GTC_RECEIPT_EMAIL"));
+  const ready = await start("600000", settings);
+  assert.equal(ready.amountDueNowPaise, 100000);
+  assert.equal(ready.paymentMode, "live");
+  assert.equal(ready.checkoutEnabled, true);
+  const invalid = await start("600000", { ...settings, GTC_BOOKING_TYPE: "full_preorder" });
+  assert.equal(invalid.checkoutEnabled, false);
 });

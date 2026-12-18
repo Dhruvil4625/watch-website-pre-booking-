@@ -85,37 +85,25 @@ test("a skipped portrait source does not hide a working desktop loop", async t =
   assert.equal(video.style.opacity, "1");
 });
 
-test("reduced motion and the launch route only collect opt-in email", async t => {
-  t.mock.property(process, "env", { ...process.env, NODE_ENV: "production" });
+test("the default path keeps all five steps with reduced motion and no gateway", async t => {
+  t.mock.property(process, "env", { ...process.env, NODE_ENV: "development" });
   const root = createRoot(document.getElementById("root"));
   t.after(() => root.unmount());
-  const calls = [];
-  globalThis.fetch = async (url, options = {}) => {
-    if (url === "/api/offer") return Response.json({ ok: true, offer: { version: "c".repeat(64), checkoutEnabled: false } });
-    calls.push([url, JSON.parse(options.body)]);
-    return Response.json({ ok: true });
-  };
+  globalThis.fetch = async () => Response.json({ offer: { version: "a".repeat(64), checkoutEnabled: false } });
   root.render(React.createElement(ReservationJourney));
-  await waitFor(() => assert.ok(button("Notify me at launch")), { timeout: 5000 });
-  assert.equal(q.queryByRole("button", { name: "Preview all 5 steps" }), null);
+  await waitFor(() => assert.ok(!button("Begin pre-booking").disabled), { timeout: 5000 });
   await press(/Click to reduce motion/);
   assert.equal(document.querySelector("video"), null);
-  await press("Explore the details");
+  await press("Begin pre-booking");
   assert.equal(q.queryByText("Skip story"), null);
-  assert.equal(document.querySelectorAll("input:not([type=checkbox])").length, 1);
-  assert.ok(button("Notify me at launch").disabled);
-  enter("Email address", "sample@example.invalid");
-  await check(/18 or older/);
-  await check(/Email me at launch/);
-  await press("Notify me at launch");
-  await waitFor(() => assert.ok(q.getByText(/on the reveal list/)));
-  assert.deepEqual(calls, [["/api/launch", { email: "sample@example.invalid", adult: true, consent: true }]]);
+  assert.equal(q.getByRole("progressbar").getAttribute("aria-valuemax"), "5");
+  assert.ok(button("Continue to your details"));
+  assert.equal(q.queryByRole("button", { name: /Notify me|Preview all/ }), null);
   await press("Back");
   await press(/Click to enable full motion/);
 });
 
-test("local preview walks all five steps without a gateway, signup or booking", async t => {
-  t.mock.property(process, "env", { ...process.env, NODE_ENV: "development" });
+test("the default form walks all five steps without a gateway, signup or booking", async t => {
   const root = createRoot(document.getElementById("root"));
   t.after(() => root.unmount());
   const requests = [];
@@ -124,15 +112,15 @@ test("local preview walks all five steps without a gateway, signup or booking", 
     return Response.json({ offer: { version: "a".repeat(64), checkoutEnabled: false } });
   };
   root.render(React.createElement(ReservationJourney));
-  await waitFor(() => assert.ok(button("Preview all 5 steps")), { timeout: 5000 });
-  await press("Notify me at launch");
-  assert.ok(q.getByText(/hasn’t opened yet/));
-  await press("Preview all 5 steps");
+  await waitFor(() => assert.ok(!button("Begin pre-booking").disabled), { timeout: 5000 });
+  assert.equal(q.queryByRole("button", { name: /Notify me|Preview all/ }), null);
+  await press("Begin pre-booking");
   await press("Skip story");
   const step = n => assert.equal(q.getByRole("progressbar").getAttribute("aria-valuenow"), String(n));
   step(1);
-  assert.ok(q.getByText(/Sample prices and terms/));
-  await press("Start pre-booking");
+  assert.ok(q.getByText("₹1,000"));
+  assert.ok(q.getByText(/Payments are unavailable/));
+  await press("Continue to your details");
   step(2);
   enter("First name", "Mira");
   await click(q.getByRole("radio", { name: /18 or older/ }));
@@ -148,12 +136,11 @@ test("local preview walks all five steps without a gateway, signup or booking", 
   enter("PIN code", "395007");
   await press("Review pre-booking");
   step(5);
-  await check(/I agree/);
-  await check(/I accept/);
-  assert.ok(button(/Test payment/).disabled);
+  assert.ok(button("Pay ₹1,000 deposit").disabled);
   fireEvent.submit(document.querySelector("form"));
-  await press("Exit preview");
-  assert.ok(button("Notify me at launch"));
+  assert.ok(q.getByText(/No watch has been reserved/));
+  await click(q.getByRole("link", { name: /Company home/ }));
+  assert.ok(button("Begin pre-booking"));
   assert.deepEqual(requests, ["/api/offer"]);
 });
 
@@ -167,7 +154,7 @@ test("story skip, adult check, PIN focus, precise edits and price changes before
     remainingBalanceTerms: "Due before dispatch", deliveryEstimate: "Test delivery",
     refundCancellationPolicy: "Test refund policy",
   };
-  let saved, revision = 0, checkout, uncertain = false;
+  let saved, revision = 0, checkout, uncertain = false, captured = false, retries = 0;
   const writes = [];
   globalThis.fetch = async (url, options = {}) => {
     if (url === "/api/offer") return Response.json({ ok: true, offer });
@@ -181,9 +168,18 @@ test("story skip, adult check, PIN focus, precise edits and price changes before
     });
     if (url === "/api/payments/verify") return Response.json({ ok: false, error: "Waiting for capture" });
     if (url.endsWith("/status")) return Response.json({
-      ok: true, details: saved, revision: String(revision), bookingStatus: "PAYMENT_PENDING",
+      ok: true, details: saved, revision: String(revision), bookingStatus: captured ? "CONFIRMED" : "PAYMENT_PENDING",
+      ...(captured && { bookingReference: "GTC-EXAMPLE", amountPaidPaise: 100000,
+        notificationStatus: "FAILED", documentNumber: "TEST-123", paymentMode: "test" }),
       offerSnapshot: offer, hasOrder: true, canRetry: !uncertain,
     });
+    if (url === "/api/bookings/demo/document") {
+      assert.equal(options.method, "POST");
+      assert.equal(options.headers["x-booking-token"], "session");
+      assert.equal(options.body, undefined);
+      retries++;
+      return Response.json({ ok: true, notificationStatus: "SENT" });
+    }
     throw new Error("Unexpected request");
   };
   window.Razorpay = class {
@@ -193,19 +189,19 @@ test("story skip, adult check, PIN focus, precise edits and price changes before
   };
 
   root.render(React.createElement(ReservationJourney));
-  await waitFor(() => assert.ok(!button("Explore the story").disabled), { timeout: 5000 });
-  await press("Go to pre-booking");
+  await waitFor(() => assert.ok(!button("Begin pre-booking").disabled), { timeout: 5000 });
+  await press("Skip intro");
   assert.equal(q.queryByText("Skip story"), null);
-  assert.ok(button("Start pre-booking"));
+  assert.ok(button("Continue to your details"));
   await press("Back");
-  await press("Explore the story");
+  await press("Begin pre-booking");
   await press("Skip story");
   assert.equal(document.querySelector("h1").textContent, "Look for the crest on the crown.");
   assert.ok(q.getByText(/Test refund policy/));
   assert.equal(document.querySelectorAll("input").length, 0);
   await press("Rotor");
   assert.match(document.querySelector("h1").textContent, /peaks/);
-  await press("Start pre-booking");
+  await press("Continue to your details");
   enter("First name", "મીરા");
   await click(q.getByRole("radio", { name: /under 18/ }));
   assert.ok(button("Continue").disabled);
@@ -225,17 +221,18 @@ test("story skip, adult check, PIN focus, precise edits and price changes before
   await press("Review pre-booking");
   assert.ok(!q.queryByText("Skip story"));
   assert.ok(q.getAllByRole("checkbox").every(field => !field.checked));
+  assert.ok(button("Test payment ₹1,000 deposit"));
   const accept = async () => { await check(/I agree/); await check(/I accept/); };
   await accept();
   offer.version = "b".repeat(64);
-  offer.amountDueNowPaise = 120000;
+  offer.fullPricePaise = 600000;
   await press(/Test payment/);
   assert.equal(writes.length, 0);
   assert.ok(q.getByText(/offer has changed/));
   assert.ok(!q.getByRole("checkbox", { name: /I accept/ }).checked);
   await accept();
   await press(/Test payment/);
-  assert.equal(checkout.amount, 120000);
+  assert.equal(checkout.amount, 100000);
   checkout.modal.ondismiss();
   await waitFor(() => {
     assert.ok(q.getByText("Checkout closed before confirmation."));
@@ -254,4 +251,14 @@ test("story skip, adult check, PIN focus, precise edits and price changes before
   await waitFor(() => assert.ok(button("Check payment status")));
   assert.ok(q.getByText("Waiting for capture"));
   assert.equal(q.queryByRole("button", { name: /Test payment/ }), null);
+  captured = true;
+  await press("Check payment status");
+  await waitFor(() => assert.equal(q.getByTestId("booking-reference").textContent, "GTC-EXAMPLE"));
+  assert.match(q.getByTestId("paid-amount").textContent, /₹1,000/);
+  assert.ok(button(/Download receipt TEST-123/));
+  await press("Retry email to test@example.invalid");
+  await waitFor(() => assert.ok(q.getByText("PDF receipt sent to test@example.invalid.")));
+  assert.equal(retries, 1);
+  assert.deepEqual(writes, ["POST", "PATCH"]);
+  assert.equal(q.queryByRole("button", { name: /Retry email|Test payment/ }), null);
 });

@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { receiptTransport } from "@/server/mailConfig";
 import nodemailer from "nodemailer";
 import { withWriteTransaction } from "@/server/db";
 import {
@@ -44,49 +45,31 @@ function parseAdminEmails(): string[] {
 
 function buildBookingEmailContent(
   booking: StoredBookingRow,
-  doc: BillingDocumentRecord | null
+  doc: BillingDocumentRecord
 ) {
   const offer = parseOfferSnapshot(booking);
   const amountPaid = formatInrFromPaise(booking.amount_paid_paise);
   const isTest = booking.payment_mode === "test";
   const subjectPrefix = isTest ? "[TEST MODE] " : "";
-  const subject = `${subjectPrefix}Your GTC pre-booking confirmation (${booking.booking_reference})`;
-
+  const subject = `${subjectPrefix}GTC deposit receipt · ${booking.booking_reference}`;
   const confirmedTime = booking.confirmed_at || booking.updated_at;
-  const senderDisplay =
-    process.env.GMAIL_FROM?.trim() ||
-    process.env.GMAIL_USER?.trim() ||
-    "gujarattimecompany@gmail.com";
-
-  const support = offer.supportEmail.includes("@") ? offer.supportEmail : senderDisplay;
+  const support = offer.supportEmail.includes("@") ? offer.supportEmail : "";
+  const balance = offer.fullPricePaise ? formatInrFromPaise(offer.fullPricePaise - booking.amount_paid_paise) : "";
   const delivery = offer.deliveryEstimate.startsWith("PENDING_") ? "To be announced" : offer.deliveryEstimate;
+  const title = isTest ? "Test booking confirmed" : "Your watch is pre-booked";
+  const message = isTest
+    ? "This is a test. No money was charged and no watch was reserved."
+    : "We received your deposit. Your PDF receipt is attached.";
   const text = [
-    `Thank you, ${booking.first_name}.`,
-    "",
-    "YOUR GTC WATCH IS PRE-BOOKED.",
-    isTest
-      ? "Mode: TEST MODE (No live commercial charge; demonstration receipt only)"
-      : "Mode: Confirmed Pre-Booking",
-    "",
-    "--- PRE-BOOKING TRANSCRIPT ---",
-    `Booking Reference : ${booking.booking_reference}`,
-    `Receipt Number    : ${doc?.document_number ?? "Pending"}`,
-    `Amount Paid       : ${amountPaid} (INR)`,
-    `Customer Name     : ${booking.first_name}`,
-    `Email             : ${booking.email}`,
-    `Phone             : ${booking.phone}`,
-    `Confirmed At      : ${confirmedTime}`,
-    `Item              : ${offer.productDescription}`,
-    "",
-    "--- SHIPMENT & BILLING DETAILS ---",
-    `Address           : ${booking.address_line1}`,
-    `City              : ${booking.city}`,
-    `State             : ${booking.address_state}`,
-    `PIN / Postal Code : ${booking.postal_code}`,
-    `Delivery Estimate : ${delivery}`,
-    "",
-    "Note: The complete GTC watch design remains unrevealed until launch.",
-    `Questions or support: ${support}`,
+    `${title}, ${booking.first_name}.`, message, "",
+    `Booking reference    ${booking.booking_reference}`,
+    `Receipt number       ${doc.document_number}`,
+    `Deposit              ${amountPaid}`,
+    ...(balance ? [`Remaining balance    ${balance}`] : []),
+    `Confirmed            ${confirmedTime}`,
+    `Watch                ${offer.productDescription}`,
+    `Estimated delivery   ${delivery}`,
+    ...(support ? [`Contact              ${support}`] : []),
     "Gujarat Time Watch Company, Surat, India",
   ].join("\n");
 
@@ -97,236 +80,102 @@ function buildBookingEmailContent(
         GTC · Gujarat Time Watch Company${isTest ? " · TEST MODE" : ""}
       </p>
       <h1 style="margin:0 0 12px; font-size:26px; line-height:1.25; color:#f4f1ea; font-weight:600;">
-        Your watch is pre-booked, ${escapeHtml(booking.first_name)}.
+        ${title}, ${escapeHtml(booking.first_name)}.
       </h1>
       <p style="margin:0 0 22px; font-size:14px; line-height:1.6; color:#c2beb6;">
-        We’ve confirmed your payment. Keep the booking reference below for your records.
+        ${message}
       </p>
 
       <div style="background:#171c2e; border:1px solid rgba(244,241,234,0.12); border-radius:8px; padding:16px; margin-bottom:18px;">
         <p style="margin:0 0 10px; font-size:11px; letter-spacing:0.14em; text-transform:uppercase; color:#c7a67b;">
-          Pre-Booking Transcript
+          Deposit receipt
         </p>
         <table style="width:100%; border-collapse:collapse; font-size:13px; color:#e2ded6;">
-          <tr><td style="padding:4px 0; color:#8b8d9c;">Booking Reference</td><td style="padding:4px 0; text-align:right; font-family:monospace; color:#f4f1ea;">${escapeHtml(booking.booking_reference)}</td></tr>
-          <tr><td style="padding:4px 0; color:#8b8d9c;">Receipt Number</td><td style="padding:4px 0; text-align:right; font-family:monospace;">${escapeHtml(doc?.document_number ?? "Pending")}</td></tr>
-          <tr><td style="padding:4px 0; color:#8b8d9c;">Amount Paid</td><td style="padding:4px 0; text-align:right; font-weight:600; color:#f4f1ea;">${escapeHtml(amountPaid)}</td></tr>
-          <tr><td style="padding:4px 0; color:#8b8d9c;">Name</td><td style="padding:4px 0; text-align:right;">${escapeHtml(booking.first_name)}</td></tr>
-          <tr><td style="padding:4px 0; color:#8b8d9c;">Email &amp; Phone</td><td style="padding:4px 0; text-align:right;">${escapeHtml(booking.email)} · ${escapeHtml(booking.phone)}</td></tr>
-          <tr><td style="padding:4px 0; color:#8b8d9c;">Confirmed At</td><td style="padding:4px 0; text-align:right;">${escapeHtml(confirmedTime)}</td></tr>
+          <tr><td style="padding:4px 0; color:#bcbeca;">Booking Reference</td><td style="padding:4px 0; text-align:right; font-family:monospace; color:#f4f1ea;">${escapeHtml(booking.booking_reference)}</td></tr>
+          <tr><td style="padding:4px 0; color:#bcbeca;">Receipt Number</td><td style="padding:4px 0; text-align:right; font-family:monospace;">${escapeHtml(doc.document_number)}</td></tr>
+          <tr><td style="padding:4px 0; color:#bcbeca;">Amount Paid</td><td style="padding:4px 0; text-align:right; font-weight:600; color:#f4f1ea;">${escapeHtml(amountPaid)}</td></tr>
+          ${balance ? `<tr><td style="padding:4px 0;color:#c2beb6">Remaining balance</td><td style="text-align:right">${escapeHtml(balance)}</td></tr>` : ""}
+          <tr><td style="padding:4px 0; color:#bcbeca;">Confirmed At</td><td style="padding:4px 0; text-align:right;">${escapeHtml(confirmedTime)}</td></tr>
         </table>
       </div>
 
-      <div style="background:#171c2e; border:1px solid rgba(244,241,234,0.12); border-radius:8px; padding:16px; margin-bottom:20px;">
-        <p style="margin:0 0 10px; font-size:11px; letter-spacing:0.14em; text-transform:uppercase; color:#c7a67b;">
-          Shipment &amp; Billing Details
-        </p>
-        <p style="margin:0 0 6px; font-size:13px; line-height:1.55; color:#f4f1ea;">
-          ${escapeHtml(booking.address_line1)}<br/>
-          ${escapeHtml(booking.city)}, ${escapeHtml(booking.address_state)} — ${escapeHtml(booking.postal_code)}
-        </p>
-        <p style="margin:8px 0 0; font-size:12px; color:#8b8d9c;">
-          Delivery estimate: ${escapeHtml(delivery)}
-        </p>
-      </div>
-
-      <p style="margin:0; font-size:12px; line-height:1.6; color:#8b8d9c;">
-        The complete GTC timepiece design remains unrevealed until official launch. For any updates, reply to <a href="mailto:${escapeHtml(support)}" style="color:#c7a67b;">${escapeHtml(support)}</a>.
-      </p>
+      <p style="font-size:14px;color:#e2ded6">Estimated delivery · ${escapeHtml(delivery)}</p>
+      ${support ? `<p style="font-size:14px;color:#e2ded6">Questions? <a href="mailto:${escapeHtml(support)}" style="color:#f3d5aa">${escapeHtml(support)}</a></p>` : ""}
     </div>
   </div>`;
 
-  return { subject, text, html, senderDisplay };
+  return { subject, text, html };
 }
-
-/**
- * Sends a transactional pre-booking confirmation + transcript + shipment email
- * via Gmail SMTP (`GMAIL_USER` + `GMAIL_APP_PASSWORD`) or `EMAIL_WEBHOOK_URL`.
- * Deduplicates by `dedup_key` and never embeds unreleased watch images.
- */
-const deliveries = new Map<string, Promise<NotificationResult>>();
-
-export function sendBookingConfirmationNotification(
-  booking: StoredBookingRow,
-  doc: BillingDocumentRecord | null
+// Claim delivery in SQLite. Callbacks, webhooks and a customer's retry can
+// overlap, including in separate route workers. Expire abandoned claims.
+export async function sendBookingConfirmationNotification(
+  booking: StoredBookingRow, doc: BillingDocumentRecord
 ): Promise<NotificationResult> {
-  // A webhook and checkout callback can confirm the same payment concurrently.
-  const pending = deliveries.get(booking.id);
-  if (pending) return pending;
-  const delivery = deliverConfirmation(booking, doc).finally(() => deliveries.delete(booking.id));
-  deliveries.set(booking.id, delivery);
-  return delivery;
-}
-
-async function deliverConfirmation(
-  booking: StoredBookingRow,
-  doc: BillingDocumentRecord | null
-): Promise<NotificationResult> {
+  if (booking.booking_status !== "CONFIRMED" || doc.booking_id !== booking.id ||
+      doc.amount_paise !== booking.amount_paid_paise) throw new Error("RECEIPT_MISMATCH");
   const dedupKey = `email:confirmed:${booking.id}`;
   const now = new Date().toISOString();
-
-  const existing = withWriteTransaction((db) => {
-    const row = db
-      .prepare("SELECT id, status, attempts FROM notifications WHERE dedup_key = ?")
-      .get(dedupKey) as { id: string; status: string; attempts: number } | undefined;
-    if (row && row.status === "SENT") {
-      return { alreadySent: true, id: row.id };
-    }
-    if (!row) {
-      const id = randomUUID();
-      db.prepare(
-        `INSERT INTO notifications (
-          id, booking_id, dedup_key, channel, recipient_email, status, attempts, created_at
-        ) VALUES (?, ?, ?, 'email', ?, 'PENDING', 0, ?)`
-      ).run(id, booking.id, dedupKey, booking.email, now);
-      return { alreadySent: false, id };
-    }
-    return { alreadySent: false, id: row.id };
+  const leaseExpiry = new Date(Date.now() - 120_000).toISOString();
+  const claim = withWriteTransaction(db => {
+    const current = db.prepare("SELECT booking_status, email FROM bookings WHERE id = ?").get(booking.id);
+    if (current?.booking_status !== "CONFIRMED" || current.email !== booking.email) throw new Error("STATUS_CHANGED");
+    const row = db.prepare(`INSERT INTO notifications
+      (id, booking_id, dedup_key, channel, recipient_email, status, attempts, created_at, attempt_at)
+      VALUES (?, ?, ?, 'email', ?, 'PENDING', 1, ?, ?)
+      ON CONFLICT(dedup_key) DO UPDATE SET status='PENDING', attempts=attempts+1, attempt_at=excluded.attempt_at
+      WHERE status != 'SENT' AND (status != 'PENDING' OR attempt_at IS NULL OR attempt_at < ?)
+      RETURNING id, attempts`).get(randomUUID(), booking.id, dedupKey, booking.email, now, now, leaseExpiry);
+    if (row) return { id: row.id, attempts: row.attempts };
+    const existing = db.prepare("SELECT status FROM notifications WHERE dedup_key=?").get(dedupKey);
+    return { status: existing?.status === "SENT" ? "SENT" as const : "PENDING" as const };
   });
+  if (!claim.id) return { status: claim.status ?? "PENDING" };
 
-  if (existing.alreadySent) {
-    return { status: "SENT" };
+  function finish(status: NotificationResult["status"], error?: string): NotificationResult {
+    withWriteTransaction(db => db.prepare(`UPDATE notifications SET status=?, last_error=?, sent_at=?
+      WHERE id=? AND attempts=?`).run(status, error ?? null, status === "SENT" ? new Date().toISOString() : null,
+      claim.id!, claim.attempts!));
+    return { status, error };
   }
 
-  const gmailUser = process.env.GMAIL_USER?.trim();
-  const gmailPass = process.env.GMAIL_APP_PASSWORD?.trim();
-  const webhookUrl = process.env.EMAIL_WEBHOOK_URL?.trim();
-
-  if (!(gmailUser && gmailPass) && !webhookUrl) {
-    withWriteTransaction((db) => {
-      db.prepare(
-        `UPDATE notifications
-         SET status = 'SKIPPED_NOT_CONFIGURED',
-             attempts = attempts + 1,
-             last_error = 'Configure GMAIL_USER + GMAIL_APP_PASSWORD or EMAIL_WEBHOOK_URL.'
-         WHERE id = ?`
-      ).run(existing.id);
-    });
-    return { status: "SKIPPED_NOT_CONFIGURED" };
-  }
-
-  const { subject, text, html, senderDisplay } = buildBookingEmailContent(
-    booking,
-    doc
-  );
-
-  // 1. Primary path: Gmail SMTP via Nodemailer
-  if (gmailUser && gmailPass) {
-    try {
-      const transporter = nodemailer.createTransport({
-        service: "gmail",
-        auth: {
-          user: gmailUser,
-          pass: gmailPass,
-        },
-      });
-
-      const attachments: Array<{
-        filename: string;
-        content: Buffer;
-        contentType: string;
-      }> = [];
-
-      if (doc) {
-        try {
-          const pdfBuf = await readBillingDocumentPdf(doc);
-          attachments.push({
-            filename: `${doc.document_number}.pdf`,
-            content: pdfBuf,
-            contentType: "application/pdf",
-          });
-        } catch (pdfErr) {
-          console.warn("[GTC] Unable to attach PDF to confirmation email:", pdfErr);
-        }
-      }
-
-      const fromHeader = `GTC — Gujarat Time Watch Company <${senderDisplay}>`;
-      await transporter.sendMail({
-        from: fromHeader,
-        to: booking.email,
-        replyTo: senderDisplay,
-        subject,
-        text,
-        html,
-        attachments,
-      });
-
-      // Send concise separate admin alert to configured ADMIN_EMAILS (never exposes customer's email list to recipients)
-      const adminList = parseAdminEmails().filter(
-        (addr) => addr.toLowerCase() !== booking.email.toLowerCase()
-      );
-      if (adminList.length > 0) {
-        await transporter
-          .sendMail({
-            from: fromHeader,
-            to: adminList.join(", "),
-            subject: `[Admin Alert] ${subject}`,
-            text: `New pre-booking confirmed (${booking.booking_reference}) for ${booking.first_name} (${booking.email}, ${booking.phone}).\n\n${text}`,
-            attachments,
-          })
-          .catch((adminErr) =>
-            console.warn("[GTC] Admin notification email failed:", adminErr)
-          );
-      }
-
-      withWriteTransaction((db) => {
-        db.prepare(
-          `UPDATE notifications
-           SET status = 'SENT', attempts = attempts + 1, last_error = NULL, sent_at = ?
-           WHERE id = ?`
-        ).run(new Date().toISOString(), existing.id);
-      });
-      return { status: "SENT" };
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : "Gmail SMTP delivery failed";
-      withWriteTransaction((db) => {
-        db.prepare(
-          `UPDATE notifications
-           SET status = 'FAILED', attempts = attempts + 1, last_error = ?
-           WHERE id = ?`
-        ).run(msg, existing.id);
-      });
-      return { status: "FAILED", error: msg };
-    }
-  }
-
-  // 2. Fallback path: EMAIL_WEBHOOK_URL
+  const transport = receiptTransport();
+  if (!transport) return finish("SKIPPED_NOT_CONFIGURED", "No receipt delivery provider configured.");
   try {
-    const response = await fetch(webhookUrl as string, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        secret: process.env.EMAIL_WEBHOOK_SECRET?.trim() || undefined,
-        from: senderDisplay,
-        to: booking.email,
-        subject,
-        text,
-        html,
-      }),
-      cache: "no-store",
-    });
-
-    if (!response.ok) {
-      throw new Error(`Email webhook returned HTTP ${response.status}`);
+    const { subject, text, html } = buildBookingEmailContent(booking, doc);
+    const content = await readBillingDocumentPdf(doc);
+    if (!content.subarray(0, 5).equals(Buffer.from("%PDF-"))) throw new Error("PDF unavailable");
+    const filename = `${doc.document_number}.pdf`;
+    const contentType = "application/pdf";
+    if (transport.kind === "smtp") {
+      const client = nodemailer.createTransport({
+        ...transport.options, connectionTimeout: 8000, greetingTimeout: 8000, socketTimeout: 15000,
+      });
+      const from = { name: "Gujarat Time Watch Company", address: transport.from };
+      const sent = await client.sendMail({
+        from, to: booking.email, subject, text, html, attachments: [{ filename, content, contentType }],
+      });
+      if (!sent.accepted?.length || sent.rejected?.length) throw new Error("Recipient not accepted");
+      const result = finish("SENT");
+      const admins = parseAdminEmails().filter(addr => addr.toLowerCase() !== booking.email.toLowerCase());
+      if (admins.length) {
+        await client.sendMail({
+          from, bcc: admins, subject: `[Admin Alert] ${subject}`,
+          text: `Booking ${booking.booking_reference} confirmed. View the order in the private booking system.`,
+        }).catch(() => console.warn("[GTC] Admin notification failed."));
+      }
+      return result;
     }
-
-    withWriteTransaction((db) => {
-      db.prepare(
-        `UPDATE notifications
-         SET status = 'SENT', attempts = attempts + 1, last_error = NULL, sent_at = ?
-         WHERE id = ?`
-      ).run(new Date().toISOString(), existing.id);
+    const response = await fetch(transport.url, {
+      method: "POST", redirect: "error", cache: "no-store", signal: AbortSignal.timeout(12000),
+      headers: { "Content-Type": "application/json", "Idempotency-Key": dedupKey },
+      body: JSON.stringify({
+        secret: transport.secret, from: transport.from, to: booking.email, subject, text, html,
+        attachments: [{ filename, contentType, contentBase64: content.toString("base64") }],
+      }),
     });
-    return { status: "SENT" };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : "Email dispatch failed";
-    withWriteTransaction((db) => {
-      db.prepare(
-        `UPDATE notifications
-         SET status = 'FAILED', attempts = attempts + 1, last_error = ?
-         WHERE id = ?`
-      ).run(msg, existing.id);
-    });
-    return { status: "FAILED", error: msg };
+    if (!response.ok) throw new Error("Receipt provider rejected request");
+    return finish("SENT");
+  } catch {
+    return finish("FAILED", "Could not deliver the PDF receipt.");
   }
 }

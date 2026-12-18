@@ -4,13 +4,14 @@ import {
   extractTokenFromRequest,
 } from "@/server/bookingService";
 import { getDb } from "@/server/db";
+import { sendBookingConfirmationNotification } from "@/server/emailService";
 import {
   type BillingDocumentRecord,
   ensureBillingDocumentForPayment,
   readBillingDocumentPdf,
 } from "@/server/invoiceService";
 
-export async function GET(
+async function resolveReceipt(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
@@ -69,6 +70,15 @@ export async function GET(
     );
   }
 
+  return { booking, doc };
+}
+
+type Context = { params: Promise<{ id: string }> };
+
+export async function GET(request: Request, context: Context) {
+  const result = await resolveReceipt(request, context);
+  if (result instanceof NextResponse) return result;
+  const { booking, doc } = result;
   // A persisted receipt row can outlive its file (e.g. after restoring a backup).
   const pdfBuffer = await readBillingDocumentPdf(doc).catch(async () => {
     const restored = await ensureBillingDocumentForPayment(booking, doc.payment_id, doc.amount_paise);
@@ -84,5 +94,22 @@ export async function GET(
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
     },
+  });
+}
+
+// Retry a failed delivery only to the address on the verified booking.
+// No browser-supplied recipient or payment data is accepted here.
+export async function POST(request: Request, context: Context) {
+  const result = await resolveReceipt(request, context);
+  if (result instanceof NextResponse) return result;
+  const { booking, doc } = result;
+  if (booking.booking_status !== "CONFIRMED") {
+    return NextResponse.json({ ok: false }, { status: 409 });
+  }
+  const receipt = await ensureBillingDocumentForPayment(booking, doc.payment_id, doc.amount_paise);
+  const { status } = await sendBookingConfirmationNotification(booking, receipt);
+  const sent = status === "SENT";
+  return NextResponse.json({ ok: sent, notificationStatus: status }, {
+    status: sent ? 200 : status === "PENDING" ? 202 : 503, headers: { "Cache-Control": "no-store" },
   });
 }

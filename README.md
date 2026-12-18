@@ -6,20 +6,25 @@ The Modhera opening leads to the crown, bracelet and engraved rotor. The complet
 
 Use Node.js 24. Run `npm ci`, then `npm run dev`. Keep credentials in an ignored `.env.local`. Use sample customer details during development.
 
-When checkout is unavailable, select **Preview all 5 steps** on the opening or watch details screen in development. The preview takes you through the offer, name, contact, delivery and review screens with sample prices. It cannot create a booking, submit a signup or charge a payment. **Exit preview** discards the sample form. This control is absent from production builds. Choose **Motion: Full** to see the Modhera, crown, bracelet and rotor loops on a regular connection.
+Select **Begin pre-booking** to see the Modhera opening title, watch offer, name and eligibility, contact, delivery and review. **Skip intro** goes straight to the same five steps. Keep motion on to see the four background loops. All five steps work without credentials. Until checkout is available the form stays in browser memory and the final payment button is disabled. The separate launch-list API remains available for existing integrations.
 
-With no gateway credentials, visitors can explore the watch details and request a single launch email. The site stores a unique email, timestamp and privacy version in `launch_notifications` in the private SQLite database. It neither reserves a watch nor sends an immediate email. Use the list for the requested announcement only, honour withdrawals and remove the entries after the announcement. There is no automated campaign sender.
+## Connect Razorpay
 
-## Customer checkout
+The customer form uses `/api/offer`, `/api/bookings`, `/api/payments/create-order` and `/api/payments/verify`. The server sets the deposit to **₹1,000 (100000 paise)**. The watch price is separate. For this form, conflicting deposit settings and full-payment mode disable checkout.
 
-The customer form uses `/api/offer`, `/api/bookings`, `/api/payments/create-order` and `/api/payments/verify`. For a test run, set `PAYMENT_MODE=test`, supply a matching `RAZORPAY_KEY_ID` starting with `rzp_test_`, its `RAZORPAY_KEY_SECRET` and a distinct `RAZORPAY_WEBHOOK_SECRET`. Keep `LIVE_PAYMENTS_ENABLED=false`. `GTC_TEST_DEPOSIT_PAISE` defaults to 100000 in test mode only. Test screens and receipts are labelled. The integration tests below need no merchant credentials.
+1. Copy `.env.example` to a private `.env.local` if you do not already have one. Set `PAYMENT_MODE=test`, `LIVE_PAYMENTS_ENABLED=false` and the standard `RAZORPAY_KEY_ID` (starting with `rzp_test_`), `RAZORPAY_KEY_SECRET` and a distinct `RAZORPAY_WEBHOOK_SECRET`. Restart the local server after changing credentials. Use synthetic details and a controlled test mailbox.
+2. Use [Standard Checkout](https://razorpay.com/docs/payments/payment-gateway/web-integration/standard/integration-steps/) with automatic capture. For a reachable webhook endpoint configure `/api/webhooks/razorpay` for `payment.captured`, `order.paid`, `payment.authorized`, `payment.failed` and `refund.processed`. [Webhook verification](https://razorpay.com/docs/webhooks/validate-test/) uses the original request body. The browser callback and authenticated status check can also reconcile captured payments. An authorization alone cannot confirm a booking.
+3. Before live payments, supply the merchant identity, address, support email, watch description, all-inclusive `GTC_FULL_PRICE_PAISE` greater than 100000, balance terms, delivery, shipping, tax, cancellation and refund policies, and approved terms and privacy versions. Configure receipt delivery below. Review the privacy contact. Use matching live keys, a separate webhook secret and both live flags only when ready to accept real deposits. The repository defaults keep them off.
 
-Before accepting a real booking, verify the following with the business.
+## Receipt email
 
-- Complete the merchant identity, address, support email and product description in `.env.example` using approved values in the private environment. Set the booking type, total and amount payable now in integer paise. Use an all-inclusive total and explain tax and shipping.
-- An `advance_deposit` must be smaller than the total. Specify how the deposit applies, when and how to pay the balance, and what happens if the buyer cancels. A `full_preorder` must equal the total.
-- Specify delivery, refunds and cancellation. Supply approved terms and privacy versions. Confirm the privacy contact and configure transactional delivery with Gmail or `EMAIL_WEBHOOK_URL`. Review the receipt and any tax obligations with the business.
-- Configure automatic capture and the signed webhook at `/api/webhooks/razorpay`. Exercise authorization, capture, failure, lost callbacks and refunds with test credentials. Live mode requires explicit live flags, matching keys and approved offer values. The repository defaults keep it off.
+A verified capture generates a private PDF. Delivery uses the saved booking email. Choose one provider in the private server environment. A live offer requires a configured provider. Test checkout can still generate a downloadable PDF with no provider.
+
+- For Gmail set `GMAIL_USER` and `GMAIL_APP_PASSWORD`. An optional `GMAIL_FROM` must be an authorized email address.
+- For SMTP set `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` and `SMTP_FROM`. Port 465 uses implicit TLS. Other ports require STARTTLS.
+- Alternatively set `EMAIL_WEBHOOK_URL` to a trusted HTTPS mail handler and supply `EMAIL_WEBHOOK_SECRET`. The handler receives JSON with `to`, `from`, `subject`, `text`, `html`, `secret` and `attachments`. Each attachment includes `filename`, `contentType` and `contentBase64`. Decode the PDF and attach it to the message. Honor the `Idempotency-Key` header and return 2xx only after accepting the email and PDF.
+
+A failed email leaves the booking confirmed. The success screen offers download and retry through authenticated GET and POST requests to `/api/bookings/[id]/document`. Retry uses the saved recipient and receipt, never takes another payment and skips mail already accepted. A provider accepting the message does not guarantee inbox delivery. Check your provider logs for bounces.
 
 A change to the reviewed offer invalidates checkout. Unpaid corrections require the private token and the current revision. An old gateway order cannot be repriced. If a payment outcome is unknown, check the status before attempting another payment. Reloading the tab uses the session’s opaque booking ID and token. Customer fields are kept in memory during entry. Receipts and status require the token in the request header.
 

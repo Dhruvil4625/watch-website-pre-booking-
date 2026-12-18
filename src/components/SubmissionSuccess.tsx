@@ -18,6 +18,8 @@ export function SubmissionSuccess({ reservation: booking, offer, reducedMotion, 
   const [copied, setCopied] = useState(false);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [delivery, setDelivery] = useState(booking.notificationStatus);
   const refunded = booking.bookingStatus === "REFUNDED";
 
   async function copy() {
@@ -26,6 +28,22 @@ export function SubmissionSuccess({ reservation: booking, offer, reducedMotion, 
       setCopied(true);
       setNotice("");
     } catch { setNotice("Select the booking reference above to copy it."); }
+  }
+
+  async function retryEmail() {
+    setSending(true);
+    setNotice("");
+    try {
+      const response = await fetch(`/api/bookings/${encodeURIComponent(booking.bookingId)}/document`, {
+        method: "POST", headers: { "x-booking-token": booking.bookingToken }, cache: "no-store",
+      });
+      const result = await response.json();
+      if (!response.ok || !result.notificationStatus) throw new Error();
+      setDelivery(result.notificationStatus);
+      if (result.notificationStatus === "PENDING") setNotice("Your email is being prepared. Check again shortly.");
+    } catch {
+      setNotice("We couldn’t send the email. Download your receipt below or try again later.");
+    } finally { setSending(false); }
   }
 
   async function download() {
@@ -61,7 +79,12 @@ export function SubmissionSuccess({ reservation: booking, offer, reducedMotion, 
       {!refunded && <>
         {offer?.bookingType === "advance_deposit" && <p>Balance · {approved(offer.remainingBalanceTerms)}</p>}
         <p>Estimated delivery · {approved(offer?.deliveryEstimate)}</p>
-        <p>{booking.notificationStatus === "SENT" ? `Confirmation sent to ${booking.email}.` : "Download a copy of your receipt here."} We’ll use your email for booking updates.</p>
+        {delivery === "SENT" ? <p>PDF receipt sent to {booking.email}.</p> : <>
+          <p>{delivery === "PENDING" ? "Your receipt email is being prepared." : "Your receipt email hasn’t been sent."} Your payment is confirmed. You can download the PDF below.</p>
+          <button type="button" className="journey-link" disabled={sending} onClick={retryEmail}>
+            {sending ? "Checking…" : delivery === "PENDING" ? "Check receipt email" : `Retry email to ${booking.email}`}
+          </button>
+        </>}
       </>}
       <button className="journey-link flex items-center gap-2" onClick={download} disabled={busy} data-testid="download-receipt-link">
         <FileDown size={16} />{busy ? "Preparing…" : "Download receipt"} {booking.documentNumber}
